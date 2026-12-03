@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "clownmod",
+  "version": "${version}",
+  "name": "Clown Boss",
+  "description": "Un boss clown à 4 têtes : Joie, Colère, Tristesse, Folie.",
+  "authors": ["Toi"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.clownmod.ClownMod"],
+    "client": ["com.clownmod.client.ClownModClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
