@@ -1,4 +1,15 @@
 {
   "entity.clownmod.clown_boss": "The Four-Faced Clown",
-  "item.clownmod.clown_boss_spawn_egg": "Clown Boss Spawn Egg"
+  "item.clownmod.clown_boss_spawn_egg": "Clown Boss Spawn Egg",
+  "subtitles.clownmod.laugh": "Clown laughs",
+  "subtitles.clownmod.giggle": "Clown giggles",
+  "subtitles.clownmod.hurt": "Clown yelps",
+  "subtitles.clownmod.growl": "Clown growls",
+  "subtitles.clownmod.sob": "Clown sobs",
+  "subtitles.clownmod.music_box": "Music box plays",
+  "subtitles.clownmod.head_spin": "Heads spin",
+  "subtitles.clownmod.honk": "Horn honks",
+  "subtitles.clownmod.whisper": "Clown whispers",
+  "subtitles.clownmod.glitch": "Reality glitches",
+  "subtitles.clownmod.death": "Clown collapses"
 }

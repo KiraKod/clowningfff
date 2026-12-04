@@ -1,0 +1,146 @@
+{
+  "laugh": {
+    "sounds": [
+      {
+        "name": "clownmod:laugh_1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "clownmod:laugh_2",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "clownmod:laugh_3",
+        "attenuation_distance": 48
+      }
+    ],
+    "subtitle": "subtitles.clownmod.laugh"
+  },
+  "laugh_low": {
+    "sounds": [
+      {
+        "name": "clownmod:laugh_low_1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "clownmod:laugh_low_2",
+        "attenuation_distance": 48
+      }
+    ],
+    "subtitle": "subtitles.clownmod.laugh"
+  },
+  "giggle": {
+    "sounds": [
+      {
+        "name": "clownmod:giggle_1",
+        "attenuation_distance": 40
+      },
+      {
+        "name": "clownmod:giggle_2",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.giggle"
+  },
+  "hurt": {
+    "sounds": [
+      {
+        "name": "clownmod:hurt_1",
+        "attenuation_distance": 40
+      },
+      {
+        "name": "clownmod:hurt_2",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.hurt"
+  },
+  "growl": {
+    "sounds": [
+      {
+        "name": "clownmod:growl_1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "clownmod:growl_2",
+        "attenuation_distance": 48
+      }
+    ],
+    "subtitle": "subtitles.clownmod.growl"
+  },
+  "sob": {
+    "sounds": [
+      {
+        "name": "clownmod:sob_1",
+        "attenuation_distance": 40
+      },
+      {
+        "name": "clownmod:sob_2",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.sob"
+  },
+  "music_box": {
+    "sounds": [
+      {
+        "name": "clownmod:music_box",
+        "attenuation_distance": 32
+      }
+    ],
+    "subtitle": "subtitles.clownmod.music_box"
+  },
+  "head_spin": {
+    "sounds": [
+      {
+        "name": "clownmod:head_spin",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.head_spin"
+  },
+  "squeak": {
+    "sounds": [
+      {
+        "name": "clownmod:squeak",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "honk": {
+    "sounds": [
+      {
+        "name": "clownmod:honk",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.honk"
+  },
+  "whisper": {
+    "sounds": [
+      {
+        "name": "clownmod:whisper",
+        "attenuation_distance": 24
+      }
+    ],
+    "subtitle": "subtitles.clownmod.whisper"
+  },
+  "glitch": {
+    "sounds": [
+      {
+        "name": "clownmod:glitch",
+        "attenuation_distance": 32
+      }
+    ],
+    "subtitle": "subtitles.clownmod.glitch"
+  },
+  "death": {
+    "sounds": [
+      {
+        "name": "clownmod:death",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.death"
+  }
+}

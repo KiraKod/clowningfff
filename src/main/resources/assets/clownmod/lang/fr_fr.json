@@ -1,4 +1,15 @@
 {
   "entity.clownmod.clown_boss": "Le Clown aux Quatre Visages",
-  "item.clownmod.clown_boss_spawn_egg": "Œuf d'apparition du Clown Boss"
+  "item.clownmod.clown_boss_spawn_egg": "Œuf d'apparition du Clown Boss",
+  "subtitles.clownmod.laugh": "Le clown rit",
+  "subtitles.clownmod.giggle": "Le clown ricane",
+  "subtitles.clownmod.hurt": "Le clown glapit",
+  "subtitles.clownmod.growl": "Le clown gronde",
+  "subtitles.clownmod.sob": "Le clown sanglote",
+  "subtitles.clownmod.music_box": "Une boîte à musique joue",
+  "subtitles.clownmod.head_spin": "Les têtes tournent",
+  "subtitles.clownmod.honk": "Un klaxon retentit",
+  "subtitles.clownmod.whisper": "Le clown chuchote",
+  "subtitles.clownmod.glitch": "La réalité bugue",
+  "subtitles.clownmod.death": "Le clown s'effondre"
 }

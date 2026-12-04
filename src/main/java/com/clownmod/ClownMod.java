@@ -7,6 +7,7 @@ public class ClownMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        ModSounds.init();
         ModEntities.register();
     }
 }

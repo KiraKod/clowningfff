@@ -13,6 +13,7 @@ public class ClownBossRenderer extends MobEntityRenderer<ClownBossEntity, ClownB
 
     public ClownBossRenderer(EntityRendererFactory.Context ctx) {
         super(ctx, new ClownBossModel(ctx.getPart(ClownBossModel.LAYER)), 1.0f);
+        this.addFeature(new ClownEyesFeature(this));
     }
 
     @Override
@@ -20,8 +21,21 @@ public class ClownBossRenderer extends MobEntityRenderer<ClownBossEntity, ClownB
         return TEXTURE;
     }
 
+    /** Écrasement / étirement ("squash & stretch") pendant le bond et la réception. */
     @Override
-    protected void scale(ClownBossEntity entity, MatrixStack matrices, float amount) {
-        matrices.scale(1.5f, 1.5f, 1.5f);
+    protected void scale(ClownBossEntity e, MatrixStack matrices, float tickDelta) {
+        float sy = 1.0f, sxz = 1.0f;
+        int act = e.getAction();
+        float a = e.actionAge + tickDelta;
+        if (act == ClownBossEntity.ACT_WINDUP) {
+            float p = Math.min(a / 12f, 1f);
+            sy -= 0.12f * p; sxz += 0.08f * p;
+        } else if (act == ClownBossEntity.ACT_SLAM) {
+            float p = Math.min(a / 10f, 1f);
+            sy -= 0.14f * (1f - p); sxz += 0.10f * (1f - p);
+        } else if (!e.isOnGround() && e.getVelocity().y > 0.1) {
+            sy += 0.08f; sxz -= 0.04f;
+        }
+        matrices.scale(1.5f * sxz, 1.5f * sy, 1.5f * sxz);
     }
 }
