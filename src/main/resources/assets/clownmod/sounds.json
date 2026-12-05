@@ -142,5 +142,32 @@
       }
     ],
     "subtitle": "subtitles.clownmod.death"
+  },
+  "scythe_swing": {
+    "sounds": [
+      {
+        "name": "clownmod:scythe_swing",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.scythe_swing"
+  },
+  "head_explode": {
+    "sounds": [
+      {
+        "name": "clownmod:head_explode",
+        "attenuation_distance": 80
+      }
+    ],
+    "subtitle": "subtitles.clownmod.head_explode"
+  },
+  "rage_roar": {
+    "sounds": [
+      {
+        "name": "clownmod:rage_roar",
+        "attenuation_distance": 80
+      }
+    ],
+    "subtitle": "subtitles.clownmod.rage_roar"
   }
 }

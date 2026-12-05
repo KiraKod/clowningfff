@@ -11,5 +11,14 @@
   "subtitles.clownmod.honk": "Horn honks",
   "subtitles.clownmod.whisper": "Clown whispers",
   "subtitles.clownmod.glitch": "Reality glitches",
-  "subtitles.clownmod.death": "Clown collapses"
+  "subtitles.clownmod.death": "Clown collapses",
+  "subtitles.clownmod.scythe_swing": "Scythe swings",
+  "subtitles.clownmod.head_explode": "Heads explode",
+  "subtitles.clownmod.rage_roar": "Clown roars",
+  "entity.clownmod.clown_boss_rage": "The Crimson Clown",
+  "dialogue.clownmod.rage.1": "Ha... ha... ha...",
+  "dialogue.clownmod.rage.2": "You thought this was a show?",
+  "dialogue.clownmod.rage.3": "Four faces... and not one of them knows how to cry for real.",
+  "dialogue.clownmod.rage.4": "THEN I'LL... BREAK... EVERYTHING!",
+  "dialogue.clownmod.death": "At last... silence..."
 }

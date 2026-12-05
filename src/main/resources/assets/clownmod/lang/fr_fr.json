@@ -11,5 +11,14 @@
   "subtitles.clownmod.honk": "Un klaxon retentit",
   "subtitles.clownmod.whisper": "Le clown chuchote",
   "subtitles.clownmod.glitch": "La réalité bugue",
-  "subtitles.clownmod.death": "Le clown s'effondre"
+  "subtitles.clownmod.death": "Le clown s'effondre",
+  "subtitles.clownmod.scythe_swing": "Une faux fend l'air",
+  "subtitles.clownmod.head_explode": "Les têtes explosent",
+  "subtitles.clownmod.rage_roar": "Le clown rugit",
+  "entity.clownmod.clown_boss_rage": "Le Clown Écarlate",
+  "dialogue.clownmod.rage.1": "Ha... ha... ha...",
+  "dialogue.clownmod.rage.2": "Tu croyais que c'était un spectacle ?",
+  "dialogue.clownmod.rage.3": "Quatre visages... et aucun ne sait pleurer pour de vrai.",
+  "dialogue.clownmod.rage.4": "ALORS JE VAIS... TOUT... BRISER !",
+  "dialogue.clownmod.death": "Enfin... le silence..."
 }

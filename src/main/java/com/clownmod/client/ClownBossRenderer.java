@@ -21,13 +21,23 @@ public class ClownBossRenderer extends MobEntityRenderer<ClownBossEntity, ClownB
         return TEXTURE;
     }
 
-    /** Écrasement / étirement ("squash & stretch") pendant le bond et la réception. */
+    /** Écrasement / étirement pendant le bond, gonflement pendant la transformation, taille accrue en rage. */
     @Override
     protected void scale(ClownBossEntity e, MatrixStack matrices, float tickDelta) {
         float sy = 1.0f, sxz = 1.0f;
         int act = e.getAction();
+        int rs = e.getRageState();
         float a = e.actionAge + tickDelta;
-        if (act == ClownBossEntity.ACT_WINDUP) {
+        if (rs == 1) {
+            float p = Math.min(a / 120f, 1f);
+            float shake = (float) Math.sin((e.age + tickDelta) * 3.5f) * 0.02f * p;
+            sxz += 0.12f * p + shake;
+            sy += 0.08f * p;
+        } else if (rs == 2) {
+            sxz += 0.12f;
+            sy += 0.12f;
+            if (act == ClownBossEntity.ACT_SCREAM) { sy += 0.05f; sxz += 0.03f; }
+        } else if (act == ClownBossEntity.ACT_WINDUP) {
             float p = Math.min(a / 12f, 1f);
             sy -= 0.12f * p; sxz += 0.08f * p;
         } else if (act == ClownBossEntity.ACT_SLAM) {

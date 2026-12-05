@@ -20,6 +20,9 @@ public final class ModSounds {
     public static final SoundEvent WHISPER = reg("whisper");
     public static final SoundEvent GLITCH = reg("glitch");
     public static final SoundEvent DEATH = reg("death");
+    public static final SoundEvent SCYTHE_SWING = reg("scythe_swing");
+    public static final SoundEvent HEAD_EXPLODE = reg("head_explode");
+    public static final SoundEvent ROAR = reg("rage_roar");
 
     private ModSounds() {}
 
