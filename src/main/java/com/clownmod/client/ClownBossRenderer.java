@@ -31,8 +31,8 @@ public class ClownBossRenderer extends MobEntityRenderer<ClownBossEntity, ClownB
         float a = e.actionAge + tickDelta;
         if (rs == 1) {
             float p = Math.min(a / (float) ClownBossEntity.TRANSFORM_TIME, 1f);
-            float shake = (float) Math.sin((e.age + tickDelta) * 3.5f) * 0.02f * p;
-            sxz += 0.12f * p + shake;
+            float pulse = (float) Math.sin((e.age + tickDelta) * 3.5f) * 0.02f * p;
+            sxz += 0.12f * p + pulse;
             sy += 0.08f * p;
         } else if (rs == 2) {
             sxz += 0.12f;
