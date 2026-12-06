@@ -24,5 +24,15 @@
   "subtitles.clownmod.voice": "Clown speaks",
   "dialogue.clownmod.taunt.1": "Again... again!",
   "dialogue.clownmod.taunt.2": "Why aren't you laughing?",
-  "dialogue.clownmod.taunt.3": "Shut up, shut up, SHUT UP!"
+  "dialogue.clownmod.taunt.3": "Shut up, shut up, SHUT UP!",
+  "dialogue.clownmod.intro": "Welcome... to the show!",
+  "dialogue.clownmod.half": "Ouch! That hurts! But the show goes on!",
+  "dialogue.clownmod.emo.0a": "Ha ha ha! Applaud me!",
+  "dialogue.clownmod.emo.0b": "Smile! It's party time!",
+  "dialogue.clownmod.emo.1a": "How dare you interrupt me?!",
+  "dialogue.clownmod.emo.1b": "Silence! Silence!",
+  "dialogue.clownmod.emo.2a": "Nobody ever... laughs for me...",
+  "dialogue.clownmod.emo.2b": "Why cry... when you could laugh?",
+  "dialogue.clownmod.emo.3a": "The voices say... I must cut you apart!",
+  "dialogue.clownmod.emo.3b": "One, two, three... everyone into the box!"
 }

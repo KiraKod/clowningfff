@@ -33,6 +33,14 @@ public final class ModSounds {
     public static final SoundEvent TAUNT_1 = reg("taunt_1");
     public static final SoundEvent TAUNT_2 = reg("taunt_2");
     public static final SoundEvent TAUNT_3 = reg("taunt_3");
+    public static final SoundEvent VOICE_INTRO = reg("voice_intro");
+    public static final SoundEvent VOICE_HALF = reg("voice_half");
+    /** Répliques de phase 1 : [émotion][variante]. */
+    public static final SoundEvent[][] EMO_VOICE = {
+            { reg("voice_e0a"), reg("voice_e0b") },
+            { reg("voice_e1a"), reg("voice_e1b") },
+            { reg("voice_e2a"), reg("voice_e2b") },
+            { reg("voice_e3a"), reg("voice_e3b") } };
 
     private ModSounds() {}
 
