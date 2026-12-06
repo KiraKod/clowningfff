@@ -23,6 +23,16 @@ public final class ModSounds {
     public static final SoundEvent SCYTHE_SWING = reg("scythe_swing");
     public static final SoundEvent HEAD_EXPLODE = reg("head_explode");
     public static final SoundEvent ROAR = reg("rage_roar");
+    public static final SoundEvent MUSIC_THEME = reg("boss_theme");
+    public static final SoundEvent MUSIC_RAGE = reg("boss_rage");
+    public static final SoundEvent VOICE_1 = reg("voice_1");
+    public static final SoundEvent VOICE_2 = reg("voice_2");
+    public static final SoundEvent VOICE_3 = reg("voice_3");
+    public static final SoundEvent VOICE_4 = reg("voice_4");
+    public static final SoundEvent VOICE_DEATH = reg("voice_death");
+    public static final SoundEvent TAUNT_1 = reg("taunt_1");
+    public static final SoundEvent TAUNT_2 = reg("taunt_2");
+    public static final SoundEvent TAUNT_3 = reg("taunt_3");
 
     private ModSounds() {}
 

@@ -29,11 +29,13 @@ import net.minecraft.entity.mob.VexEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.SmallFireballEntity;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.network.packet.s2c.play.StopSoundS2CPacket;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.MutableText;
@@ -65,9 +67,10 @@ public class ClownBossEntity extends HostileEntity {
             DataTracker.registerData(ClownBossEntity.class, TrackedDataHandlerRegistry.INTEGER);
 
     public static final int ACT_NONE = 0, ACT_WINDUP = 1, ACT_SLAM = 2, ACT_CAST = 3, ACT_CRY = 4, ACT_TELE = 5,
-            ACT_TRANSFORM = 6, ACT_SWING = 7, ACT_WAVE = 8, ACT_DASH = 9, ACT_SCREAM = 10;
+            ACT_TRANSFORM = 6, ACT_SWING = 7, ACT_WAVE = 8, ACT_DASH = 9, ACT_SCREAM = 10,
+            ACT_PILLARS = 11, ACT_RAIN = 12, ACT_HARVEST = 13;
     public static final int SPIN_TIME = 36;
-    private static final int TRANSFORM_TIME = 120;
+    public static final int TRANSFORM_TIME = 410;
 
     private static final BossBar.Color[] BAR_COLORS = {
             BossBar.Color.YELLOW, BossBar.Color.RED, BossBar.Color.BLUE, BossBar.Color.PURPLE
@@ -79,10 +82,6 @@ public class ClownBossEntity extends HostileEntity {
             {1f, 0.15f, 0.2f}, {1f, 0.85f, 0.1f}, {0.2f, 0.5f, 1f}, {0.2f, 0.9f, 0.4f}, {1f, 0.4f, 0.8f}
     };
     private static final float[] RAGE_RED = {0.9f, 0.05f, 0.05f};
-    private static final int[] JOY_TUNE = {0, 4, 7, 12, 7, 4, 9, 5, 0, 4, 7, 11};
-    private static final int[] SAD_TUNE = {0, 3, 7, 3, 10, 7, 8, 3};
-    private static final int[] ANGER_TUNE = {-12, -12, -9, -12, -7, -12, -9, -5};
-    private static final int[] RAGE_TUNE = {-12, -6, -12, -5, -12, -6, -1, -12};
 
     private static final SoundEvent NOTE_BASEDRUM = snd("block.note_block.basedrum");
     private static final SoundEvent NOTE_BASS = snd("block.note_block.bass");
@@ -112,8 +111,6 @@ public class ClownBossEntity extends HostileEntity {
     private int rageMode = 0;      // 0 libre, 1 balayage, 2 onde, 3 élan, 4 charge, 5 hurlement
     private int rageTimer = 0;
     private int rageCount = 0;
-    private double waveX, waveY, waveZ, waveDx, waveDz;
-    private int waveTicks = 0;
 
     // --- état client (animation) ---
     public float headAngle;
@@ -258,15 +255,12 @@ public class ClownBossEntity extends HostileEntity {
                         && e.squaredDistanceTo(this) <= r * r);
     }
 
-    private void say(String key, boolean withName) {
+    /** Le clown parle : voix (son) + texte discret en bas d'écran, plus de message dans le chat. */
+    private void say(String key, SoundEvent voice) {
         MutableText line = Text.translatable(key).formatted(Formatting.DARK_RED, Formatting.ITALIC);
-        MutableText full = Text.translatable("entity.clownmod.clown_boss").formatted(Formatting.RED)
-                .append(Text.literal(": ").formatted(Formatting.GRAY)).append(line);
+        playSound(voice, 3.5f, 1.0f);
         for (ServerPlayerEntity p : sw().getPlayers()) {
-            if (p.squaredDistanceTo(this) < 64.0 * 64.0) {
-                p.sendMessage(withName ? full : line, false);
-                p.sendMessage(line, true);
-            }
+            if (p.squaredDistanceTo(this) < 64.0 * 64.0) p.sendMessage(line, true);
         }
     }
 
@@ -309,31 +303,43 @@ public class ClownBossEntity extends HostileEntity {
         ringT++;
     }
 
-    // ------------------------------------------------------------------ musique (phases 1-2)
+    // ------------------------------------------------------------------ musique de boss
+    private int musicTrack = 0;   // 0 aucune, 1 thème (phases 1-2), 2 rage
+    private int musicTimer = 0;
+    private int calmTicks = 0;
 
-    private void musicTick() {
-        switch (activeEmotion) {
-            case 0 -> {
-                if (age % 5 == 0) playSound(ModSounds.MUSIC_BOX, 1.2f, pitchOf(JOY_TUNE[(age / 5) % JOY_TUNE.length]));
-            }
-            case 1 -> {
-                if (age % 10 == 0) {
-                    playSound(NOTE_BASEDRUM, 1.6f, pitchOf(-6));
-                    playSound(NOTE_BASS, 1.3f, pitchOf(ANGER_TUNE[(age / 10) % ANGER_TUNE.length]));
+    /** Joue en boucle la bonne piste : thème pendant le combat, silence pendant la transformation, rage ensuite. */
+    private void updateMusic(boolean fighting) {
+        int rs = getRageState();
+        if (fighting) calmTicks = 0; else calmTicks++;
+        int desired = (rs == 1 || calmTicks > 120) ? 0 : (rs == 2 ? 2 : 1);
+        if (desired != musicTrack) {
+            stopMusic();
+            musicTrack = desired;
+            musicTimer = 0;
+        }
+        if (musicTrack == 0) return;
+        if (musicTimer <= 0) {
+            getWorld().playSound(null, getX(), getY(), getZ(),
+                    musicTrack == 2 ? ModSounds.MUSIC_RAGE : ModSounds.MUSIC_THEME, SoundCategory.RECORDS, 4.0f, 1.0f);
+            musicTimer = musicTrack == 2 ? 1024 : 960;
+        }
+        musicTimer--;
+    }
+
+    private void stopMusic() {
+        if (getWorld() instanceof ServerWorld w) {
+            for (ServerPlayerEntity p : w.getPlayers()) {
+                if (p.squaredDistanceTo(this) < 160.0 * 160.0) {
+                    p.networkHandler.sendPacket(new StopSoundS2CPacket(Identifier.of("clownmod", "boss_theme"), SoundCategory.RECORDS));
+                    p.networkHandler.sendPacket(new StopSoundS2CPacket(Identifier.of("clownmod", "boss_rage"), SoundCategory.RECORDS));
                 }
-                if (age % 20 == 5) playSound(ModSounds.MUSIC_BOX, 0.8f, 0.5f);
-            }
-            case 2 -> {
-                if (age % 14 == 0) playSound(ModSounds.MUSIC_BOX, 1.1f, pitchOf(SAD_TUNE[(age / 14) % SAD_TUNE.length] - 5));
-            }
-            default -> {
-                if (age % 3 == 0) {
-                    float semi = random.nextInt(25) - 12 + (random.nextFloat() - 0.5f) * 0.8f;
-                    playSound(ModSounds.MUSIC_BOX, 0.9f, pitchOf(semi));
-                }
-                if (age % 90 == 0) playSound(ModSounds.WHISPER, 0.9f, 1.0f);
             }
         }
+        musicTrack = 0;
+    }
+
+    private void phaseHeartbeat() {
         if (phase2 && age % 20 == 0) playSound(HEARTBEAT, 1.4f, 0.9f);
     }
 
@@ -346,6 +352,8 @@ public class ClownBossEntity extends HostileEntity {
         tickAction();
         tickRing();
         tickWave();
+        LivingEntity musicTarget = getTarget();
+        updateMusic(musicTarget != null && musicTarget.isAlive());
 
         int rs = getRageState();
         if (rs == 1) {
@@ -387,7 +395,7 @@ public class ClownBossEntity extends HostileEntity {
             return;
         }
 
-        musicTick();
+        phaseHeartbeat();
 
         switchTimer--;
         if (switchTimer <= 0 && idle()) {
@@ -453,12 +461,12 @@ public class ClownBossEntity extends HostileEntity {
         int beat = Math.max(4, (int) (22 - p * 18));
         if (rageTicks % beat == 0) playSound(HEARTBEAT, 2.2f, 0.8f + p * 0.6f);
 
-        // il parle
+        // il parle (voix + texte en bas d'écran)
         switch (rageTicks) {
-            case 10 -> { say("dialogue.clownmod.rage.1", true); playSound(ModSounds.LAUGH_LOW, 3.0f, 0.7f); }
-            case 38 -> { say("dialogue.clownmod.rage.2", false); playSound(ModSounds.SOB, 3.0f, 0.6f); }
-            case 66 -> { say("dialogue.clownmod.rage.3", false); playSound(ModSounds.WHISPER, 3.0f, 0.7f); playSound(ModSounds.GLITCH, 2.0f, 0.6f); startRing(3, 8); }
-            case 94 -> { say("dialogue.clownmod.rage.4", false); playSound(ModSounds.ROAR, 3.5f, 0.7f); startRing(4, 10); }
+            case 10 -> say("dialogue.clownmod.rage.1", ModSounds.VOICE_1);
+            case 60 -> say("dialogue.clownmod.rage.2", ModSounds.VOICE_2);
+            case 170 -> { say("dialogue.clownmod.rage.3", ModSounds.VOICE_3); startRing(3, 8); }
+            case 320 -> { say("dialogue.clownmod.rage.4", ModSounds.VOICE_4); startRing(4, 10); }
             default -> { }
         }
         if (rageTicks >= TRANSFORM_TIME) explodeHeads();
@@ -500,8 +508,27 @@ public class ClownBossEntity extends HostileEntity {
 
     // ================================================================== PHASE 3 : FORME DE RAGE
 
+    private final List<double[]> waves = new java.util.ArrayList<>();
+    private double sweepDx, sweepDz;
+    private final double[] pilX = new double[6], pilZ = new double[6];
+    private double pilY;
+    private int pilCount = 0;
+    private int tauntTimer = 240;
+
+    private SoundEvent tauntSound(int n) {
+        return switch (n) {
+            case 1 -> ModSounds.TAUNT_1;
+            case 2 -> ModSounds.TAUNT_2;
+            default -> ModSounds.TAUNT_3;
+        };
+    }
+
+    /**
+     * Modes : 0 libre, 1 armement du balayage, 9 balayage en cours, 2 onde, 3 élan, 4 charge, 5 hurlement,
+     * 6 piliers de flammes, 7 pluie de feu, 8 moisson (aspiration + tourbillon).
+     */
     private void rageTick(LivingEntity target) {
-        // couronne de flammes, fumée, braises
+        // ambiance : couronne de flammes, fumée, braises, battements de cœur
         if (age % 2 == 0) {
             sw().spawnParticles(ParticleTypes.FLAME, getX(), headY() + 0.7, getZ(), 3, 0.5, 0.4, 0.5, 0.03);
             sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, getX(), headY() + 0.2, getZ(), 1, 0.6, 0.3, 0.6, 0.02);
@@ -512,8 +539,10 @@ public class ClownBossEntity extends HostileEntity {
         if (age % 5 == 0) {
             sw().spawnParticles(dust(RAGE_RED, 1.3f), getX(), getY() + 1.8, getZ(), 4, 0.7, 1.0, 0.7, 0.0);
         }
+        if (age % 40 == 0) { // braises qui retombent autour de lui
+            sw().spawnParticles(ParticleTypes.LAVA, getX(), getY() + 3.0, getZ(), 4, 3.0, 1.0, 3.0, 0.0);
+        }
         if (age % 14 == 0) playSound(HEARTBEAT, 1.8f, 0.7f);
-        if (age % 6 == 0) playSound(ModSounds.MUSIC_BOX, 0.9f, pitchOf(RAGE_TUNE[(age / 6) % RAGE_TUNE.length]));
         if (age % 110 == 0) playSound(ModSounds.ROAR, 2.2f, 0.9f);
 
         if (target == null || !target.isAlive()) {
@@ -522,17 +551,36 @@ public class ClownBossEntity extends HostileEntity {
         }
         if (rageTimer > 0) rageTimer--;
 
+        if (rageMode == 0 && --tauntTimer <= 0) {          // il provoque de temps en temps
+            tauntTimer = 240 + random.nextInt(200);
+            int n = 1 + random.nextInt(3);
+            say("dialogue.clownmod.taunt." + n, tauntSound(n));
+        }
+
         switch (rageMode) {
             case 0 -> {
                 if (attackTimer > 0) attackTimer--;
                 else chooseRageAttack(target);
             }
-            case 1 -> { // balayage de faux
+            case 1 -> { // armement du balayage
                 getNavigation().stop();
                 getLookControl().lookAt(target, 60f, 60f);
                 sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, getX(), getY() + 1.5, getZ(), 2, 0.8, 0.5, 0.8, 0.02);
                 if (rageTimer == 0) {
-                    doSweep();
+                    Vec3d f = getRotationVec(1.0f);
+                    Vec3d h = new Vec3d(f.x, 0, f.z).normalize();
+                    sweepDx = h.x;
+                    sweepDz = h.z;
+                    rageMode = 9;
+                    rageTimer = 5;
+                    playSound(ModSounds.SCYTHE_SWING, 2.8f, 0.9f);
+                    playSound(ModSounds.GROWL, 2.0f, 0.6f);
+                }
+            }
+            case 9 -> { // balayage : l'arc se dessine tick par tick, de droite à gauche
+                getNavigation().stop();
+                sweepSlice(Math.toRadians(-110 + (4 - rageTimer) * 55));
+                if (rageTimer == 0) {
                     rageMode = 0;
                     attackTimer = cd(35);
                 }
@@ -542,7 +590,7 @@ public class ClownBossEntity extends HostileEntity {
                 getLookControl().lookAt(target, 60f, 60f);
                 sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, getX(), getY() + 3.0, getZ(), 3, 0.5, 0.5, 0.5, 0.05);
                 if (rageTimer == 0) {
-                    launchWave(target);
+                    launchWaves(target);
                     rageMode = 0;
                     attackTimer = cd(40);
                 }
@@ -557,7 +605,7 @@ public class ClownBossEntity extends HostileEntity {
                     playSound(ModSounds.ROAR, 2.5f, 1.3f);
                 }
             }
-            case 4 -> { // charge
+            case 4 -> { // charge, puis coup de faux
                 Vec3d d = target.getPos().subtract(getPos());
                 Vec3d h = new Vec3d(d.x, 0, d.z).normalize().multiply(1.15);
                 setVelocity(h.x, getVelocity().y, h.z);
@@ -567,12 +615,12 @@ public class ClownBossEntity extends HostileEntity {
                 sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, getX(), getY() + 1.2, getZ(), 1, 0, 0, 0, 0);
                 if (squaredDistanceTo(target) < 9 || rageTimer == 0) {
                     rageMode = 1;
-                    rageTimer = 14;
-                    setAction(ACT_SWING, 18);
+                    rageTimer = 12;
+                    setAction(ACT_SWING, 20);
                     getNavigation().stop();
                 }
             }
-            default -> { // hurlement
+            case 5 -> { // hurlement : onde de choc, aveuglement, vex
                 getNavigation().stop();
                 sw().spawnParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 2.5, getZ(), 4, 0.7, 0.7, 0.7, 0.05);
                 if (rageTimer == 0) {
@@ -588,6 +636,79 @@ public class ClownBossEntity extends HostileEntity {
                     attackTimer = cd(45);
                 }
             }
+            case 6 -> { // piliers de flammes : cercles rouges au sol, puis éruption
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                for (int k = 0; k < pilCount; k++) {
+                    for (int j = 0; j < 8; j++) {
+                        double a = j * Math.PI / 4 + age * 0.2;
+                        sw().spawnParticles(dust(RAGE_RED, 1.2f), pilX[k] + Math.cos(a) * 2.3, pilY + 0.1,
+                                pilZ[k] + Math.sin(a) * 2.3, 1, 0, 0, 0, 0);
+                    }
+                    if (rageTimer < 20) {
+                        sw().spawnParticles(ParticleTypes.FLAME, pilX[k], pilY + 0.2, pilZ[k], 2, 0.8, 0.05, 0.8, 0.02);
+                    }
+                }
+                if (rageTimer == 0) {
+                    eruptPillars();
+                    rageMode = 0;
+                    attackTimer = cd(40);
+                }
+            }
+            case 7 -> { // pluie de feu
+                getNavigation().stop();
+                if (age % 3 == 0) {
+                    double x = target.getX() + (random.nextDouble() - 0.5) * 18;
+                    double z = target.getZ() + (random.nextDouble() - 0.5) * 18;
+                    double y = target.getY() + 14;
+                    sw().spawnParticles(dust(RAGE_RED, 1.5f), x, y, z, 6, 0.4, 0.4, 0.4, 0.0);
+                    SmallFireballEntity f = new SmallFireballEntity(getWorld(), this, new Vec3d(0, -1, 0));
+                    f.setPosition(x, y, z);
+                    f.setVelocity(0, -1.3, 0);
+                    getWorld().spawnEntity(f);
+                }
+                if (rageTimer % 10 == 0) {
+                    sw().spawnParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 4, getZ(), 6, 0.5, 0.5, 0.5, 0.1);
+                }
+                if (rageTimer == 0) {
+                    rageMode = 0;
+                    attackTimer = cd(50);
+                }
+            }
+            default -> { // moisson : il aspire les joueurs, puis tourbillonne
+                getNavigation().stop();
+                int el = 40 - rageTimer;
+                if (el <= 22) {
+                    for (LivingEntity e : around(18)) {
+                        if (e instanceof PlayerEntity) {
+                            Vec3d d = getPos().subtract(e.getPos());
+                            Vec3d h = new Vec3d(d.x, 0, d.z).normalize().multiply(0.13);
+                            e.addVelocity(h.x, 0.02, h.z);
+                            e.velocityModified = true;
+                        }
+                    }
+                    for (int k = 0; k < 3; k++) { // âmes aspirées
+                        double a = random.nextDouble() * Math.PI * 2;
+                        double x = getX() + Math.cos(a) * 12, z = getZ() + Math.sin(a) * 12;
+                        sw().spawnParticles(ParticleTypes.SOUL, x, getY() + 1, z, 0, (getX() - x) * 0.02, 0.01, (getZ() - z) * 0.02, 1.0);
+                    }
+                } else {
+                    double a = age * 0.6;
+                    for (int k = 0; k < 4; k++) {
+                        double aa = a + k * Math.PI / 2;
+                        for (double r : new double[] { 3.0, 5.0 }) {
+                            sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, getX() + Math.cos(aa) * r, getY() + 1.3,
+                                    getZ() + Math.sin(aa) * r, 1, 0, 0, 0, 0);
+                        }
+                    }
+                    if (el == 23) playSound(ModSounds.SCYTHE_SWING, 3.0f, 0.7f);
+                }
+                if (rageTimer == 0) {
+                    harvestFinisher();
+                    rageMode = 0;
+                    attackTimer = cd(50);
+                }
+            }
         }
     }
 
@@ -595,86 +716,179 @@ public class ClownBossEntity extends HostileEntity {
         double dist = Math.sqrt(squaredDistanceTo(target));
         rageCount++;
         getLookControl().lookAt(target, 60f, 60f);
+        int r = random.nextInt(100);
         if (rageCount % 5 == 0) {
             rageMode = 5;
             rageTimer = 30;
             setAction(ACT_SCREAM, 30);
             playSound(ModSounds.ROAR, 3.5f, 0.8f);
         } else if (dist < 6.5) {
-            rageMode = 1;
-            rageTimer = 14;
-            setAction(ACT_SWING, 18);
-            playSound(ModSounds.GROWL, 2.0f, 0.7f);
-        } else if (random.nextBoolean() || dist > 18) {
-            rageMode = 2;
-            rageTimer = 12;
-            setAction(ACT_WAVE, 16);
-            playSound(ModSounds.GROWL, 2.0f, 0.8f);
+            if (r < 45) startSweep();
+            else if (r < 65) startHarvest();
+            else if (r < 85) startPillars(target);
+            else startWave();
+        } else if (dist < 18) {
+            if (r < 30) startWave();
+            else if (r < 55) startDash();
+            else if (r < 80) startPillars(target);
+            else startRain();
         } else {
-            rageMode = 3;
-            rageTimer = 10;
-            setAction(ACT_DASH, 10);
-            playSound(GHAST_WARN, 2.0f, 0.6f);
+            if (r < 40) startRain();
+            else if (r < 80) startWave();
+            else startDash();
         }
     }
 
-    /** Balayage horizontal : large cône devant lui. */
-    private void doSweep() {
-        Vec3d f = getRotationVec(1.0f);
-        Vec3d fwd = new Vec3d(f.x, 0, f.z).normalize();
+    private void startSweep() {
+        rageMode = 1;
+        rageTimer = 12;
+        setAction(ACT_SWING, 20);
+        playSound(ModSounds.GROWL, 2.0f, 0.7f);
+    }
+
+    private void startWave() {
+        rageMode = 2;
+        rageTimer = 12;
+        setAction(ACT_WAVE, 16);
+        playSound(ModSounds.GROWL, 2.0f, 0.8f);
+    }
+
+    private void startDash() {
+        rageMode = 3;
+        rageTimer = 10;
+        setAction(ACT_DASH, 10);
+        playSound(GHAST_WARN, 2.0f, 0.6f);
+    }
+
+    private void startRain() {
+        rageMode = 7;
+        rageTimer = 60;
+        setAction(ACT_RAIN, 62);
+        playSound(ModSounds.ROAR, 3.0f, 1.0f);
+    }
+
+    private void startHarvest() {
+        rageMode = 8;
+        rageTimer = 40;
+        setAction(ACT_HARVEST, 42);
+        playSound(ModSounds.ROAR, 3.0f, 0.7f);
+    }
+
+    private void startPillars(LivingEntity target) {
+        rageMode = 6;
+        rageTimer = 45;
+        setAction(ACT_PILLARS, 50);
+        pilCount = 5;
+        pilY = target.getY();
+        pilX[0] = target.getX();
+        pilZ[0] = target.getZ();
+        for (int k = 1; k < pilCount; k++) {
+            double a = random.nextDouble() * Math.PI * 2;
+            double d = 3.0 + random.nextDouble() * 4.0;
+            pilX[k] = target.getX() + Math.cos(a) * d;
+            pilZ[k] = target.getZ() + Math.sin(a) * d;
+        }
+        playSound(GHAST_WARN, 2.5f, 0.5f);
+    }
+
+    /** Une tranche du balayage : particules + dégâts dans un cône de ±38° autour de l'angle courant. */
+    private void sweepSlice(double ang) {
+        double c = Math.cos(ang), s = Math.sin(ang);
+        double dx = sweepDx * c + sweepDz * s;
+        double dz = sweepDz * c - sweepDx * s;
+        for (double r : new double[] { 2.2, 3.4, 4.6, 5.8 }) {
+            sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, getX() + dx * r, getY() + 1.3, getZ() + dz * r, 1, 0, 0, 0, 0);
+        }
+        sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, getX() + dx * 5.8, getY() + 1.3, getZ() + dz * 5.8, 3, 0.15, 0.25, 0.15, 0.02);
         for (LivingEntity e : around(6.8)) {
-            Vec3d to = new Vec3d(e.getX() - getX(), 0, e.getZ() - getZ());
-            if (to.length() < 0.001 || to.normalize().dotProduct(fwd) > -0.35) {
+            double ex = e.getX() - getX(), ez = e.getZ() - getZ();
+            double len = Math.sqrt(ex * ex + ez * ez);
+            if (len < 0.001 || (ex * dx + ez * dz) / len >= 0.788) {
                 e.damage(getDamageSources().mobAttack(this), 14.0f);
                 e.takeKnockback(1.8, getX() - e.getX(), getZ() - e.getZ());
             }
         }
-        for (int deg = -110; deg <= 110; deg += 14) {
-            Vec3d d = fwd.rotateY((float) Math.toRadians(deg));
-            for (double r : new double[] { 2.5, 4.0, 5.5 }) {
-                sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, getX() + d.x * r, getY() + 1.3, getZ() + d.z * r, 1, 0, 0, 0, 0);
-            }
-            sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, getX() + d.x * 5.5, getY() + 1.3, getZ() + d.z * 5.5, 2, 0.1, 0.2, 0.1, 0.02);
-        }
-        playSound(ModSounds.SCYTHE_SWING, 2.8f, 0.9f);
-        playSound(ModSounds.GROWL, 2.0f, 0.6f);
     }
 
-    /** Onde de faux : croissant qui avance en ligne droite. */
-    private void launchWave(LivingEntity target) {
+    /** Onde(s) de faux : croissant qui avance en ligne droite ; 3 ondes en éventail sous 15 % de vie. */
+    private void launchWaves(LivingEntity target) {
         Vec3d d = target.getPos().subtract(getPos());
         Vec3d h = new Vec3d(d.x, 0, d.z).normalize();
-        waveX = getX() + h.x * 1.5;
-        waveY = getY() + 0.2;
-        waveZ = getZ() + h.z * 1.5;
-        waveDx = h.x;
-        waveDz = h.z;
-        waveTicks = 16;
+        int n = getHealth() < getMaxHealth() * 0.15f ? 3 : 1;
+        for (int k = 0; k < n; k++) {
+            double ang = (k - (n - 1) / 2.0) * 0.45;
+            double c = Math.cos(ang), s = Math.sin(ang);
+            double dx = h.x * c + h.z * s, dz = h.z * c - h.x * s;
+            waves.add(new double[] { getX() + dx * 1.5, getY() + 0.2, getZ() + dz * 1.5, dx, dz, 16 });
+        }
         playSound(ModSounds.SCYTHE_SWING, 3.0f, 0.7f);
         playSound(ModSounds.ROAR, 2.0f, 1.2f);
     }
 
     private void tickWave() {
-        if (waveTicks <= 0) return;
-        waveTicks--;
-        waveX += waveDx * 1.3;
-        waveZ += waveDz * 1.3;
-        double px = -waveDz, pz = waveDx;
-        for (int k = -3; k <= 3; k++) {
-            double off = k * 0.8;
-            double cx = waveX + px * off - waveDx * Math.abs(k) * 0.15;
-            double cz = waveZ + pz * off - waveDz * Math.abs(k) * 0.15;
-            sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, cx, waveY + 0.4, cz, 1, 0.05, 0.1, 0.05, 0.0);
-            if (k % 2 == 0) sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, cx, waveY + 1.0, cz, 1, 0, 0, 0, 0);
+        if (waves.isEmpty()) return;
+        java.util.Iterator<double[]> it = waves.iterator();
+        while (it.hasNext()) {
+            double[] w = it.next();
+            w[5]--;
+            if (w[5] < 0) {
+                it.remove();
+                continue;
+            }
+            w[0] += w[3] * 1.3;
+            w[2] += w[4] * 1.3;
+            double px = -w[4], pz = w[3];
+            for (int k = -3; k <= 3; k++) {
+                double off = k * 0.8;
+                double cx = w[0] + px * off - w[3] * Math.abs(k) * 0.15;
+                double cz = w[2] + pz * off - w[4] * Math.abs(k) * 0.15;
+                sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, cx, w[1] + 0.4, cz, 1, 0.05, 0.1, 0.05, 0.0);
+                if (k % 2 == 0) sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, cx, w[1] + 1.0, cz, 1, 0, 0, 0, 0);
+            }
+            List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
+                    new Box(w[0] - 2.2, w[1] - 1, w[2] - 2.2, w[0] + 2.2, w[1] + 2.5, w[2] + 2.2),
+                    ent -> ent != this && ent.isAlive() && !ent.isSpectator()
+                            && !(ent instanceof VexEntity) && !(ent instanceof ClownBossEntity));
+            for (LivingEntity e : hit) {
+                e.damage(getDamageSources().mobAttack(this), 12.0f);
+                e.takeKnockback(1.2, -w[3], -w[4]);
+            }
         }
-        List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
-                new Box(waveX - 2.2, waveY - 1, waveZ - 2.2, waveX + 2.2, waveY + 2.5, waveZ + 2.2),
-                e -> e != this && e.isAlive() && !e.isSpectator()
-                        && !(e instanceof VexEntity) && !(e instanceof ClownBossEntity));
-        for (LivingEntity e : hit) {
-            e.damage(getDamageSources().mobAttack(this), 12.0f);
-            e.takeKnockback(1.2, -waveDx, -waveDz);
+    }
+
+    private void eruptPillars() {
+        for (int k = 0; k < pilCount; k++) {
+            double x = pilX[k], z = pilZ[k];
+            List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
+                    new Box(x - 2.5, pilY - 1, z - 2.5, x + 2.5, pilY + 4, z + 2.5),
+                    ent -> ent != this && ent.isAlive() && !ent.isSpectator()
+                            && !(ent instanceof VexEntity) && !(ent instanceof ClownBossEntity));
+            for (LivingEntity e : hit) {
+                e.damage(getDamageSources().mobAttack(this), 11.0f);
+                e.setVelocity(e.getVelocity().add(0, 0.9, 0));
+                e.velocityModified = true;
+            }
+            sw().spawnParticles(ParticleTypes.FLAME, x, pilY + 2.5, z, 50, 0.6, 2.5, 0.6, 0.05);
+            sw().spawnParticles(ParticleTypes.LAVA, x, pilY + 1.0, z, 12, 0.6, 0.5, 0.6, 0.0);
+            sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, x, pilY + 1.5, z, 20, 0.4, 1.5, 0.4, 0.05);
+            sw().spawnParticles(ParticleTypes.EXPLOSION, x, pilY + 0.5, z, 1, 0, 0, 0, 0);
         }
+        playSound(GENERIC_EXPLODE, 2.0f, 0.8f);
+        playSound(ModSounds.SCYTHE_SWING, 2.0f, 0.6f);
+    }
+
+    private void harvestFinisher() {
+        for (LivingEntity e : around(7.8)) {
+            e.damage(getDamageSources().mobAttack(this), 16.0f);
+            e.takeKnockback(2.4, getX() - e.getX(), getZ() - e.getZ());
+        }
+        for (int k = 0; k < 24; k++) {
+            double a = k * Math.PI / 12;
+            sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, getX() + Math.cos(a) * 5.5, getY() + 1.2, getZ() + Math.sin(a) * 5.5, 1, 0, 0, 0, 0);
+        }
+        startRing(4, 10);
+        playSound(ModSounds.SCYTHE_SWING, 3.0f, 0.6f);
+        playSound(ModSounds.GROWL, 2.5f, 0.6f);
     }
 
     private void spawnVexes(LivingEntity target) {
@@ -938,7 +1152,8 @@ public class ClownBossEntity extends HostileEntity {
                 w.spawnParticles(dust(c, 1.5f), getX(), getBodyY(0.6), getZ(), 40, 1.5, 1.5, 1.5, 0.15);
             }
             w.spawnParticles(ParticleTypes.FIREWORK, getX(), getBodyY(0.6), getZ(), 80, 1.5, 1.5, 1.5, 0.2);
-            if (getRageState() == 2) say("dialogue.clownmod.death", true);
+            stopMusic();
+            if (getRageState() == 2) say("dialogue.clownmod.death", ModSounds.VOICE_DEATH);
         }
     }
 

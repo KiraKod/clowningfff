@@ -169,5 +169,93 @@
       }
     ],
     "subtitle": "subtitles.clownmod.rage_roar"
+  },
+  "boss_theme": {
+    "sounds": [
+      {
+        "name": "clownmod:boss_theme",
+        "stream": true
+      }
+    ]
+  },
+  "boss_rage": {
+    "sounds": [
+      {
+        "name": "clownmod:boss_rage",
+        "stream": true
+      }
+    ]
+  },
+  "voice_1": {
+    "sounds": [
+      {
+        "name": "clownmod:voice_1",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "voice_2": {
+    "sounds": [
+      {
+        "name": "clownmod:voice_2",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "voice_3": {
+    "sounds": [
+      {
+        "name": "clownmod:voice_3",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "voice_4": {
+    "sounds": [
+      {
+        "name": "clownmod:voice_4",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "voice_death": {
+    "sounds": [
+      {
+        "name": "clownmod:voice_death",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "taunt_1": {
+    "sounds": [
+      {
+        "name": "clownmod:taunt_1",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "taunt_2": {
+    "sounds": [
+      {
+        "name": "clownmod:taunt_2",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
+  },
+  "taunt_3": {
+    "sounds": [
+      {
+        "name": "clownmod:taunt_3",
+        "attenuation_distance": 64
+      }
+    ],
+    "subtitle": "subtitles.clownmod.voice"
   }
 }
