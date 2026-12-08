@@ -347,5 +347,50 @@
       }
     ],
     "subtitle": "subtitles.clownmod.voice"
+  },
+  "balloon_pop": {
+    "sounds": [
+      {
+        "name": "clownmod:balloon_pop",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.circus"
+  },
+  "boing": {
+    "sounds": [
+      {
+        "name": "clownmod:boing",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.circus"
+  },
+  "slide_whistle": {
+    "sounds": [
+      {
+        "name": "clownmod:slide_whistle",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.circus"
+  },
+  "cymbal": {
+    "sounds": [
+      {
+        "name": "clownmod:cymbal",
+        "attenuation_distance": 48
+      }
+    ],
+    "subtitle": "subtitles.clownmod.circus"
+  },
+  "kazoo_laugh": {
+    "sounds": [
+      {
+        "name": "clownmod:kazoo_laugh",
+        "attenuation_distance": 40
+      }
+    ],
+    "subtitle": "subtitles.clownmod.circus"
   }
 }

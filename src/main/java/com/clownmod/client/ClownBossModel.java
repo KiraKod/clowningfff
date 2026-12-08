@@ -15,6 +15,7 @@ import net.minecraft.client.render.entity.model.EntityModelLayer;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
+import org.joml.Quaternionf;
 
 /**
  * Clown à surfaces arrondies (pas de cuboïdes) : maillage généré par tools/clown_model.py,
@@ -118,6 +119,7 @@ public class ClownBossModel extends EntityModel<ClownBossEntity> {
 
         // =============== BRAS / DOIGTS : pose de base ===============
         float rp = 0, lp = 0, rr = 0, lr = 0, rfp = -0.25f, lfp = -0.25f, rcurl = 0.4f, lcurl = 0.4f;
+        float ry = 0f, ly = 0f, shaftYaw = 0f, shaftRoll = 0f;
         float swing = MathHelper.cos(limbAngle * 0.6662f) * 1.1f * limbDistance;
         float sway = MathHelper.sin(t * 0.07f) * 0.06f;
         if (rage) {
@@ -193,6 +195,30 @@ public class ClownBossModel extends EntityModel<ClownBossEntity> {
                 torso.pitch += 0.95f * b - 0.2f * (1f - clamp01(q)); drop = 1.0f * b;
                 rp = lp = lerp(-1.9f, 0.3f, ease(q)); rr = lerp(0.9f, 0.1f, ease(q)); lr = -rr; rfp = lfp = -0.3f;
                 rcurl = lcurl = 0.3f; jawOpenOverride = 0.2f;
+            }
+        } else if (act == ClownBossEntity.ACT_TOP) {
+            // toupie : accroupi 10 ticks puis il tournoie bras écartés en riant
+            if (a < 10f) {
+                float q = ease(a / 10f);
+                drop = 3.5f * q; torso.pitch += 0.6f * q; rp = lp = 0.8f * q; rfp = lfp = -0.8f * q;
+            } else {
+                torso.yaw = (a - 10f) * 0.55f; torso.pitch -= 0.1f;
+                rp = lp = -0.2f; rr = 1.3f; lr = -1.3f; rfp = lfp = -0.2f; legSpread = 0.3f;
+                jawOpenOverride = 0.3f + 0.3f * Math.abs(MathHelper.sin(t * 0.9f)); rcurl = lcurl = 0.1f;
+                headRoll = MathHelper.sin(t * 0.7f) * 0.1f;
+            }
+        } else if (act == ClownBossEntity.ACT_STUN) {
+            // étourdi après une charge ratée : affalé, la tête qui tourne
+            torso.pitch += 0.8f; drop = 2f; rp = lp = 0.4f; rfp = lfp = -0.2f; rcurl = lcurl = 0.2f;
+            headRoll = MathHelper.sin(t * 0.5f) * 0.18f; headYawJitter = MathHelper.sin(t * 0.4f) * 0.25f; jawOpenOverride = 0.12f;
+        } else if (act == ClownBossEntity.ACT_STOMP) {
+            // coup de pied au sol : bras levés (16 ticks) puis écrasement
+            if (a < 16f) {
+                float q = ease(a / 16f);
+                torso.pitch -= 0.3f * q; rp = lp = -2.6f * q; rfp = lfp = -0.3f * q; jawOpenOverride = 0.9f; rr = 0.3f * q; lr = -0.3f * q;
+            } else {
+                float q = ease((a - 16f) / 5f);
+                torso.pitch = lerp(-0.1f, 0.6f, q); drop = 2.5f * q; rp = lp = lerp(-2.6f, 0.3f, q); jawOpenOverride = 0.85f;
             }
         } else if (act == ClownBossEntity.ACT_WINDUP) {
             float p = clamp01(a / 12f);
@@ -274,10 +300,22 @@ public class ClownBossModel extends EntityModel<ClownBossEntity> {
             rp = lp = -2.5f; rr = 0.6f; lr = -0.6f; legSpread = 0.5f; torso.pitch -= 0.15f;
         }
 
+        // =============== pose d'attente : la faux portée derrière la tête, main gauche sur la hanche ===============
+        float shaftPitch = tilt - torso.pitch;               // combat : manche vertical dans le monde, incliné de "tilt"
+        float cb = rage ? e.carryBlend : 0f;
+        if (cb > 0.001f) {
+            float sway2 = MathHelper.sin(t * 0.06f) * 0.03f;
+            torso.pitch = lerp(torso.pitch, 0.2f + MathHelper.sin(t * 0.08f) * 0.02f, cb);
+            rp = lerp(rp, 0.8f, cb);  ry = lerp(ry, 0.6f, cb);  rr = lerp(rr, 1.4f + sway2, cb);  rfp = lerp(rfp, 2.2f, cb);
+            lp = lerp(lp, 0.8f, cb);  ly = lerp(ly, 0.4f, cb);  lr = lerp(lr, -0.4f, cb);         lfp = lerp(lfp, -1.2f, cb);
+            shaftPitch = lerp(shaftPitch, -0.9f, cb);
+            shaftRoll = lerp(shaftRoll, 0.5f, cb);
+        }
+
         // =============== application bras / doigts / faux ===============
         arms[0].pitch = rp; arms[1].pitch = lp;
         arms[0].roll = rr;  arms[1].roll = lr;
-        arms[0].yaw = 0f;   arms[1].yaw = 0f;
+        arms[0].yaw = ry;   arms[1].yaw = ly;
         fores[0].pitch = rfp; fores[1].pitch = lfp;
         for (int s = 0; s < 2; s++) {
             float curl = s == 0 ? rcurl : lcurl;
@@ -287,17 +325,19 @@ public class ClownBossModel extends EntityModel<ClownBossEntity> {
                 fingersB[s][f].pitch = -c * 0.9f;
             }
         }
-        // PRISE DE LA FAUX : la main droite compense les rotations du bras (le poing garde son orientation),
-        // roulée de -90° pour que les doigts s'enroulent autour du manche ; "tilt" incline la faux.
+        // PRISE DE LA FAUX : on choisit l'orientation voulue du manche (dans le repère du torse) et on en déduit
+        // l'orientation de la main (poing roulé de -90° pour que les doigts s'enroulent autour du manche).
         if (rage) {
-            handR.pitch = -(torso.pitch + arms[0].pitch + fores[0].pitch) + tilt;
-            handR.yaw = 0f;
-            handR.roll = -MathHelper.HALF_PI;
+            Quaternionf qArm = new Quaternionf().rotationZYX(rr, ry, rp);
+            Quaternionf qFore = new Quaternionf().rotationZYX(0f, 0f, rfp);
+            Quaternionf qShaft = new Quaternionf().rotationZYX(shaftRoll, shaftYaw, shaftPitch);
+            Quaternionf qGrip = new Quaternionf().rotationZ(-MathHelper.HALF_PI);
+            handR.quat = new Quaternionf(qArm).mul(qFore).conjugate().mul(qShaft).mul(qGrip);
             scythe.pitch = 0f;
             scythe.yaw = 0f;
-            scythe.roll = MathHelper.HALF_PI;   // annule le roulis de la main : le manche reste vertical
+            scythe.roll = MathHelper.HALF_PI;   // annule le roulis de la main : le manche suit l'orientation voulue
         } else {
-            handR.pitch = 0f; handR.yaw = 0f; handR.roll = 0f;
+            handR.quat = null;
             scythe.pitch = 0f; scythe.yaw = 0f; scythe.roll = 0f;
         }
         cloth.pitch = MathHelper.sin(t * 0.12f) * 0.12f;

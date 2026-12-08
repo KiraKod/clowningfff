@@ -13,6 +13,8 @@ public final class Bone {
     public float px, py, pz;
     public float pitch, yaw, roll;
     public boolean visible = true;
+    /** Si non nul, remplace pitch/yaw/roll (utilisé pour orienter la main qui tient la faux). */
+    public Quaternionf quat;
     final List<Bone> kids = new ArrayList<>();
     final List<Mesh> meshes = new ArrayList<>();
 
@@ -25,7 +27,9 @@ public final class Bone {
         if (!visible) return;
         m.push();
         m.translate(px / 16f, py / 16f, pz / 16f);
-        if (pitch != 0f || yaw != 0f || roll != 0f) {
+        if (quat != null) {
+            m.multiply(quat);
+        } else if (pitch != 0f || yaw != 0f || roll != 0f) {
             m.multiply(new Quaternionf().rotationZYX(roll, yaw, pitch));
         }
         MatrixStack.Entry e = m.peek();

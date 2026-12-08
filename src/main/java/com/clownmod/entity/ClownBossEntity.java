@@ -68,7 +68,7 @@ public class ClownBossEntity extends HostileEntity {
 
     public static final int ACT_NONE = 0, ACT_WINDUP = 1, ACT_SLAM = 2, ACT_CAST = 3, ACT_CRY = 4, ACT_TELE = 5,
             ACT_TRANSFORM = 6, ACT_SWING = 7, ACT_WAVE = 8, ACT_DASH = 9, ACT_SCREAM = 10,
-            ACT_PILLARS = 11, ACT_RAIN = 12, ACT_HARVEST = 13, ACT_SPAWN = 14;
+            ACT_PILLARS = 11, ACT_RAIN = 12, ACT_HARVEST = 13, ACT_SPAWN = 14, ACT_TOP = 15, ACT_STUN = 16, ACT_STOMP = 17;
     public static final int SPIN_TIME = 36;
     public static final int SPAWN_TIME = 130;
     public static final int TRANSFORM_TIME = 410;
@@ -99,6 +99,14 @@ public class ClownBossEntity extends HostileEntity {
     private boolean spawned = false;
     private int spawnTicks = 0;
     private int sayCooldown = 0;
+    // nouvelles attaques de phase 1 (2 par visage)
+    private int p1Mode = 0, p1Timer = 0, p1Aux = 0;
+    private final double[] bx = new double[6], bz = new double[6];
+    private double by = 0;
+    private int bCount = 0;
+    private final double[] chDir = new double[2];
+    private final List<double[]> puddles = new java.util.ArrayList<>();
+    private final List<double[]> shocks = new java.util.ArrayList<>();
     private int activeEmotion = 0;
     private int spinTicks = 0;
     private int switchTimer = 240;
@@ -121,6 +129,8 @@ public class ClownBossEntity extends HostileEntity {
     public float prevHeadAngle;
     public int settleAge = 100;
     public int actionAge = 100;
+    /** 0..1 : à quel point la faux est portée derrière la tête (pose d'attente de la phase de rage). */
+    public float carryBlend = 0f;
 
     public ClownBossEntity(EntityType<? extends ClownBossEntity> type, World world) {
         super(type, world);
@@ -195,6 +205,8 @@ public class ClownBossEntity extends HostileEntity {
         float target = this.dataTracker.get(HEAD_STEP) * 90f;
         this.prevHeadAngle = this.headAngle;
         if (this.actionAge < 1000) this.actionAge++;
+        float carryTarget = (getRageState() == 2 && getAction() == ACT_NONE) ? 1f : 0f;
+        this.carryBlend += (carryTarget - this.carryBlend) * 0.18f;
         if (this.age < 3) {
             this.headAngle = this.prevHeadAngle = target;
             return;
@@ -249,7 +261,7 @@ public class ClownBossEntity extends HostileEntity {
     }
 
     private boolean idle() {
-        return windup == 0 && castDelay == 0 && teleDelay == 0 && !slamming;
+        return windup == 0 && castDelay == 0 && teleDelay == 0 && !slamming && p1Mode == 0;
     }
 
     private List<LivingEntity> around(double r) {
@@ -260,9 +272,14 @@ public class ClownBossEntity extends HostileEntity {
     }
 
     /** Le clown parle : voix (son) + texte discret en bas d'écran, plus de message dans le chat. */
+    /** Volume réduit en phase de rage (il faisait trop de bruit). */
+    private float rv(float v) {
+        return getRageState() == 2 ? v * 0.5f : v;
+    }
+
     private void say(String key, SoundEvent voice) {
         MutableText line = Text.translatable(key).formatted(Formatting.DARK_RED, Formatting.ITALIC);
-        playSound(voice, 3.5f, 1.0f);
+        playSound(voice, 3.0f, 1.0f);
         for (ServerPlayerEntity p : sw().getPlayers()) {
             if (p.squaredDistanceTo(this) < 64.0 * 64.0) p.sendMessage(line, true);
         }
@@ -344,7 +361,7 @@ public class ClownBossEntity extends HostileEntity {
     }
 
     private void phaseHeartbeat() {
-        if (phase2 && age % 20 == 0) playSound(HEARTBEAT, 1.4f, 0.9f);
+        if (phase2 && age % 40 == 0) playSound(HEARTBEAT, 0.8f, 0.9f);
     }
 
     // ------------------------------------------------------------------ boucle principale
@@ -356,6 +373,8 @@ public class ClownBossEntity extends HostileEntity {
         tickAction();
         tickRing();
         tickWave();
+        tickShocks();
+        tickPuddles();
         LivingEntity musicTarget = getTarget();
         if (!spawned) {
             spawned = true;
@@ -394,7 +413,7 @@ public class ClownBossEntity extends HostileEntity {
             getNavigation().stop();
             spinVfx();
             if (spinTicks % 9 == 0) playSound(WOOD_HIT, 1.0f, 0.7f);
-            if (spinTicks % 2 == 0) {
+            if (spinTicks % 4 == 0) {
                 playSound(ModSounds.MUSIC_BOX, 1.0f, pitchOf(-12 + (SPIN_TIME - spinTicks) * 0.6f));
             }
             if (spinTicks == 0) onSpinEnd();
@@ -405,6 +424,7 @@ public class ClownBossEntity extends HostileEntity {
         if (target == null || !target.isAlive()) {
             slamming = false;
             windup = castDelay = teleDelay = 0;
+            p1Mode = 0;
             return;
         }
 
@@ -416,6 +436,11 @@ public class ClownBossEntity extends HostileEntity {
             return;
         }
         if (attackTimer > 0) attackTimer--;
+        if (p1Mode != 0) {
+            p1Tick(target);
+            return;
+        }
+        if (tryNewAttack(target)) return;
 
         switch (activeEmotion) {
             case 0 -> joy(target);
@@ -453,6 +478,17 @@ public class ClownBossEntity extends HostileEntity {
         getNavigation().stop();
         setVelocity(getVelocity().multiply(0, 1, 0));
         ServerWorld w = sw();
+        for (ServerPlayerEntity pl : w.getPlayers()) {          // mode cinématique : joueur figé, caméra braquée sur le boss
+            if (pl.squaredDistanceTo(this) > 40.0 * 40.0) continue;
+            double ty = getY() + (e < 50 ? 0.4 + e * 0.04 : 3.4);
+            double ddx = getX() - pl.getX(), ddz = getZ() - pl.getZ(), ddy = ty - pl.getEyeY();
+            float yaw = (float) (MathHelper.atan2(ddz, ddx) * 57.29577951308232) - 90f;
+            float pitch = (float) -(MathHelper.atan2(ddy, Math.sqrt(ddx * ddx + ddz * ddz)) * 57.29577951308232);
+            float ny = MathHelper.lerpAngleDegrees(0.2f, pl.getYaw(), yaw);
+            float np = MathHelper.lerp(0.2f, pl.getPitch(), pitch);
+            pl.networkHandler.requestTeleport(pl.getX(), pl.getY(), pl.getZ(), ny, np);
+            if (e % 60 == 0) pl.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 90, 4, false, false));
+        }
         if (e < 50) {
             if (e % 2 == 0) {
                 w.spawnParticles(ParticleTypes.CLOUD, getX(), getY() + 0.2, getZ(), 4, 1.3, 0.05, 1.3, 0.02);
@@ -491,6 +527,9 @@ public class ClownBossEntity extends HostileEntity {
         this.slamming = false;
         this.windup = this.castDelay = this.teleDelay = 0;
         this.ringT = 0;
+        this.p1Mode = 0;
+        this.shocks.clear();
+        this.puddles.clear();
         if (!phase2) {
             phase2 = true;
             addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 1000000, 0, false, false));
@@ -604,8 +643,8 @@ public class ClownBossEntity extends HostileEntity {
         if (age % 40 == 0) { // braises qui retombent autour de lui
             sw().spawnParticles(ParticleTypes.LAVA, getX(), getY() + 3.0, getZ(), 4, 3.0, 1.0, 3.0, 0.0);
         }
-        if (age % 14 == 0) playSound(HEARTBEAT, 1.8f, 0.7f);
-        if (age % 110 == 0) playSound(ModSounds.ROAR, 2.2f, 0.9f);
+        if (age % 32 == 0) playSound(HEARTBEAT, rv(0.9f), 0.7f);
+        if (age % 420 == 0) playSound(ModSounds.ROAR, rv(1.2f), 0.9f);
 
         if (target == null || !target.isAlive()) {
             rageMode = 0;
@@ -635,8 +674,8 @@ public class ClownBossEntity extends HostileEntity {
                     sweepDz = h.z;
                     rageMode = 9;
                     rageTimer = 5;
-                    playSound(ModSounds.SCYTHE_SWING, 2.8f, 0.9f);
-                    playSound(ModSounds.GROWL, 2.0f, 0.6f);
+                    playSound(ModSounds.SCYTHE_SWING, rv(2.8f), 0.9f);
+                    playSound(ModSounds.GROWL, rv(2.0f), 0.6f);
                 }
             }
             case 9 -> { // balayage : l'arc se dessine tick par tick, de droite à gauche
@@ -664,7 +703,7 @@ public class ClownBossEntity extends HostileEntity {
                 if (rageTimer == 0) {
                     rageMode = 4;
                     rageTimer = 16;
-                    playSound(ModSounds.ROAR, 2.5f, 1.3f);
+                    playSound(ModSounds.ROAR, rv(2.5f), 1.3f);
                 }
             }
             case 4 -> { // charge, puis coup de faux
@@ -763,7 +802,7 @@ public class ClownBossEntity extends HostileEntity {
                                     getZ() + Math.sin(aa) * r, 1, 0, 0, 0, 0);
                         }
                     }
-                    if (el == 23) playSound(ModSounds.SCYTHE_SWING, 3.0f, 0.7f);
+                    if (el == 23) playSound(ModSounds.SCYTHE_SWING, rv(3.0f), 0.7f);
                 }
                 if (rageTimer == 0) {
                     harvestFinisher();
@@ -783,7 +822,7 @@ public class ClownBossEntity extends HostileEntity {
             rageMode = 5;
             rageTimer = 30;
             setAction(ACT_SCREAM, 30);
-            playSound(ModSounds.ROAR, 3.5f, 0.8f);
+            playSound(ModSounds.ROAR, rv(3.5f), 0.8f);
         } else if (dist < 6.5) {
             if (r < 45) startSweep();
             else if (r < 65) startHarvest();
@@ -805,35 +844,35 @@ public class ClownBossEntity extends HostileEntity {
         rageMode = 1;
         rageTimer = 12;
         setAction(ACT_SWING, 20);
-        playSound(ModSounds.GROWL, 2.0f, 0.7f);
+        playSound(ModSounds.GROWL, rv(2.0f), 0.7f);
     }
 
     private void startWave() {
         rageMode = 2;
         rageTimer = 12;
         setAction(ACT_WAVE, 16);
-        playSound(ModSounds.GROWL, 2.0f, 0.8f);
+        playSound(ModSounds.GROWL, rv(2.0f), 0.8f);
     }
 
     private void startDash() {
         rageMode = 3;
         rageTimer = 10;
         setAction(ACT_DASH, 10);
-        playSound(GHAST_WARN, 2.0f, 0.6f);
+        playSound(GHAST_WARN, rv(2.0f), 0.6f);
     }
 
     private void startRain() {
         rageMode = 7;
         rageTimer = 60;
         setAction(ACT_RAIN, 62);
-        playSound(ModSounds.ROAR, 3.0f, 1.0f);
+        playSound(ModSounds.ROAR, rv(3.0f), 1.0f);
     }
 
     private void startHarvest() {
         rageMode = 8;
         rageTimer = 40;
         setAction(ACT_HARVEST, 42);
-        playSound(ModSounds.ROAR, 3.0f, 0.7f);
+        playSound(ModSounds.ROAR, rv(3.0f), 0.7f);
     }
 
     private void startPillars(LivingEntity target) {
@@ -850,7 +889,7 @@ public class ClownBossEntity extends HostileEntity {
             pilX[k] = target.getX() + Math.cos(a) * d;
             pilZ[k] = target.getZ() + Math.sin(a) * d;
         }
-        playSound(GHAST_WARN, 2.5f, 0.5f);
+        playSound(GHAST_WARN, rv(2.5f), 0.5f);
     }
 
     /** Une tranche du balayage : particules + dégâts dans un cône de ±38° autour de l'angle courant. */
@@ -881,10 +920,10 @@ public class ClownBossEntity extends HostileEntity {
             double ang = (k - (n - 1) / 2.0) * 0.45;
             double c = Math.cos(ang), s = Math.sin(ang);
             double dx = h.x * c + h.z * s, dz = h.z * c - h.x * s;
-            waves.add(new double[] { getX() + dx * 1.5, getY() + 0.2, getZ() + dz * 1.5, dx, dz, 16 });
+            waves.add(new double[] { getX() + dx * 1.5, getY() + 0.2, getZ() + dz * 1.5, dx, dz, 16, 0 });
         }
-        playSound(ModSounds.SCYTHE_SWING, 3.0f, 0.7f);
-        playSound(ModSounds.ROAR, 2.0f, 1.2f);
+        playSound(ModSounds.SCYTHE_SWING, rv(3.0f), 0.7f);
+        playSound(ModSounds.ROAR, rv(2.0f), 1.2f);
     }
 
     private void tickWave() {
@@ -899,21 +938,28 @@ public class ClownBossEntity extends HostileEntity {
             }
             w[0] += w[3] * 1.3;
             w[2] += w[4] * 1.3;
+            boolean tear = w[6] > 0.5;
             double px = -w[4], pz = w[3];
             for (int k = -3; k <= 3; k++) {
                 double off = k * 0.8;
                 double cx = w[0] + px * off - w[3] * Math.abs(k) * 0.15;
                 double cz = w[2] + pz * off - w[4] * Math.abs(k) * 0.15;
-                sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, cx, w[1] + 0.4, cz, 1, 0.05, 0.1, 0.05, 0.0);
-                if (k % 2 == 0) sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, cx, w[1] + 1.0, cz, 1, 0, 0, 0, 0);
+                if (tear) {
+                    sw().spawnParticles(ParticleTypes.SPLASH, cx, w[1] + 0.5, cz, 2, 0.1, 0.3, 0.1, 0.0);
+                    sw().spawnParticles(dust(EMO_COLORS[2], 1.4f), cx, w[1] + 0.9, cz, 1, 0.1, 0.4, 0.1, 0.0);
+                } else {
+                    sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, cx, w[1] + 0.4, cz, 1, 0.05, 0.1, 0.05, 0.0);
+                    if (k % 2 == 0) sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, cx, w[1] + 1.0, cz, 1, 0, 0, 0, 0);
+                }
             }
             List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
                     new Box(w[0] - 2.2, w[1] - 1, w[2] - 2.2, w[0] + 2.2, w[1] + 2.5, w[2] + 2.2),
                     ent -> ent != this && ent.isAlive() && !ent.isSpectator()
                             && !(ent instanceof VexEntity) && !(ent instanceof ClownBossEntity));
             for (LivingEntity e : hit) {
-                e.damage(getDamageSources().mobAttack(this), 12.0f);
+                e.damage(getDamageSources().mobAttack(this), tear ? 7.0f : 12.0f);
                 e.takeKnockback(1.2, -w[3], -w[4]);
+                if (tear) e.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 70, 1));
             }
         }
     }
@@ -935,8 +981,8 @@ public class ClownBossEntity extends HostileEntity {
             sw().spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, x, pilY + 1.5, z, 20, 0.4, 1.5, 0.4, 0.05);
             sw().spawnParticles(ParticleTypes.EXPLOSION, x, pilY + 0.5, z, 1, 0, 0, 0, 0);
         }
-        playSound(GENERIC_EXPLODE, 2.0f, 0.8f);
-        playSound(ModSounds.SCYTHE_SWING, 2.0f, 0.6f);
+        playSound(GENERIC_EXPLODE, rv(2.0f), 0.8f);
+        playSound(ModSounds.SCYTHE_SWING, rv(2.0f), 0.6f);
     }
 
     private void harvestFinisher() {
@@ -949,8 +995,8 @@ public class ClownBossEntity extends HostileEntity {
             sw().spawnParticles(ParticleTypes.SWEEP_ATTACK, getX() + Math.cos(a) * 5.5, getY() + 1.2, getZ() + Math.sin(a) * 5.5, 1, 0, 0, 0, 0);
         }
         startRing(4, 10);
-        playSound(ModSounds.SCYTHE_SWING, 3.0f, 0.6f);
-        playSound(ModSounds.GROWL, 2.5f, 0.6f);
+        playSound(ModSounds.SCYTHE_SWING, rv(3.0f), 0.6f);
+        playSound(ModSounds.GROWL, rv(2.5f), 0.6f);
     }
 
     private void spawnVexes(LivingEntity target) {
@@ -965,6 +1011,436 @@ public class ClownBossEntity extends HostileEntity {
             v.setLifeTicks(20 * 20);
             v.setTarget(target);
             getWorld().spawnEntity(v);
+        }
+    }
+
+    // ================================================================== PHASES 1-2 : NOUVELLES ATTAQUES (2 par visage)
+
+    /** Choisit une des 2 nouvelles attaques du visage actuel (une fois sur deux environ, sinon l'attaque classique). */
+    private boolean tryNewAttack(LivingEntity target) {
+        if (!idle() || !isOnGround()) return false;
+        boolean ready = activeEmotion == 2 ? attackTimer == 21 : attackTimer <= 0;   // tristesse : décidé avant l'anneau de télégraphie
+        if (!ready || random.nextInt(100) >= 55) return false;
+        double dist = Math.sqrt(squaredDistanceTo(target));
+        boolean second = random.nextBoolean();
+        switch (activeEmotion) {
+            case 0 -> { if (second && dist > 4 && dist < 22) startTop(target); else startBalloons(target); }
+            case 1 -> { if (second || dist < 5) startStomp(); else startBull(target); }
+            case 2 -> { if (second) startTearWaves(); else startPuddles(target); }
+            default -> { if (second) startTriple(); else startBoxes(target); }
+        }
+        return true;
+    }
+
+    private void pickSpots(LivingEntity target, int count, double minD, double maxD) {
+        bCount = count;
+        by = target.getY();
+        bx[0] = target.getX();
+        bz[0] = target.getZ();
+        for (int k = 1; k < count; k++) {
+            double a = random.nextDouble() * Math.PI * 2;
+            double d = minD + random.nextDouble() * (maxD - minD);
+            bx[k] = target.getX() + Math.cos(a) * d;
+            bz[k] = target.getZ() + Math.sin(a) * d;
+        }
+    }
+
+    // ---- JOIE 1 : pluie de ballons (cercles colorés au sol, ballons qui tombent, explosion de confettis)
+    private void startBalloons(LivingEntity target) {
+        p1Mode = 1;
+        p1Timer = 50;
+        pickSpots(target, 5, 2.5, 7.0);
+        setAction(ACT_RAIN, 52);
+        playSound(ModSounds.WHISTLE, 1.6f, 1.2f);
+        playSound(ModSounds.KAZOO, 1.4f, 1.0f);
+    }
+
+    // ---- JOIE 2 : toupie (il tournoie vers le joueur en laissant une traînée de confettis)
+    private void startTop(LivingEntity target) {
+        p1Mode = 2;
+        p1Timer = 10;
+        chDir[0] = 0;
+        chDir[1] = 0;
+        setAction(ACT_TOP, 38);
+        playSound(ModSounds.WHISTLE, 1.6f, 0.9f);
+    }
+
+    // ---- COLÈRE 1 : charge de taureau (esquivable ; s'il rate, il s'écrase et prend 50 % de dégâts en plus)
+    private void startBull(LivingEntity target) {
+        p1Mode = 4;
+        p1Timer = 14;
+        setAction(ACT_DASH, 14);
+        playSound(GHAST_WARN, 1.6f, 0.7f);
+        playSound(ModSounds.GROWL, 1.6f, 1.2f);
+    }
+
+    // ---- COLÈRE 2 : coup de pied au sol (3 ondes de feu qu'on esquive en sautant)
+    private void startStomp() {
+        p1Mode = 7;
+        p1Timer = 22;
+        setAction(ACT_STOMP, 30);
+        playSound(ModSounds.BOING, 1.8f, 0.8f);
+        playSound(GHAST_WARN, 1.4f, 0.9f);
+    }
+
+    // ---- TRISTESSE 1 : mares de larmes (zones qui ralentissent et font mal pendant 7 s)
+    private void startPuddles(LivingEntity target) {
+        p1Mode = 8;
+        p1Timer = 25;
+        pickSpots(target, 3, 3.0, 5.0);
+        setAction(ACT_CRY, 25);
+        playSound(ModSounds.SOB, 1.4f, 1.1f);
+    }
+
+    // ---- TRISTESSE 2 : torrent de larmes (3 vagues en éventail qui ralentissent)
+    private void startTearWaves() {
+        p1Mode = 9;
+        p1Timer = 24;
+        setAction(ACT_CRY, 24);
+        playSound(ModSounds.SOB, 1.6f, 0.9f);
+    }
+
+    // ---- FOLIE 1 : boîtes à surprise (explosion + effet aléatoire : nausée, cécité, lévitation, lenteur, projection)
+    private void startBoxes(LivingEntity target) {
+        p1Mode = 10;
+        p1Timer = 40;
+        pickSpots(target, 4, 2.0, 5.0);
+        setAction(ACT_RAIN, 42);
+        playSound(ModSounds.KAZOO, 1.4f, 0.8f);
+        playSound(ModSounds.GLITCH, 1.4f, 1.2f);
+    }
+
+    // ---- FOLIE 2 : triple saut (3 téléportations autour du joueur, onde de choc à chaque arrivée)
+    private void startTriple() {
+        p1Mode = 11;
+        p1Timer = 48;
+        p1Aux = 0;
+        playSound(ModSounds.GLITCH, 1.8f, 0.9f);
+    }
+
+    private void p1Tick(LivingEntity target) {
+        ServerWorld w = sw();
+        if (p1Timer > 0) p1Timer--;
+        switch (p1Mode) {
+            case 1 -> { // pluie de ballons
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                for (int k = 0; k < bCount; k++) {
+                    float[] c = CONFETTI[(k + age / 8) % CONFETTI.length];
+                    for (int j = 0; j < 6; j++) {
+                        double a = j * Math.PI / 3 + age * 0.25;
+                        w.spawnParticles(dust(c, 1.1f), bx[k] + Math.cos(a) * 2.6, by + 0.1, bz[k] + Math.sin(a) * 2.6, 1, 0, 0, 0, 0);
+                    }
+                    if (p1Timer < 28) {
+                        double yy = by + 0.6 + 9.0 * (p1Timer / 28.0);
+                        w.spawnParticles(dust(c, 2.4f), bx[k], yy, bz[k], 3, 0.2, 0.2, 0.2, 0.0);
+                        w.spawnParticles(dust(new float[] { 0.9f, 0.9f, 0.9f }, 0.6f), bx[k], yy - 0.8, bz[k], 1, 0.02, 0.4, 0.02, 0.0);
+                    }
+                }
+                if (p1Timer == 0) {
+                    for (int k = 0; k < bCount; k++) {
+                        groundShock(bx[k], by, bz[k], 2.8, 8.0f, 1.5);
+                        for (float[] c : CONFETTI) w.spawnParticles(dust(c, 1.5f), bx[k], by + 1.0, bz[k], 12, 1.2, 0.8, 1.2, 0.2);
+                        w.spawnParticles(ParticleTypes.FIREWORK, bx[k], by + 1.0, bz[k], 14, 0.8, 0.6, 0.8, 0.15);
+                    }
+                    playSound(ModSounds.BALLOON_POP, 2.2f, 1.0f);
+                    p1Mode = 0;
+                    attackTimer = cd(70);
+                }
+            }
+            case 2 -> { // toupie : armement
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                w.spawnParticles(ParticleTypes.CLOUD, getX(), getY() + 0.1, getZ(), 3, 0.7, 0.05, 0.7, 0.02);
+                if (p1Timer == 0) {
+                    p1Mode = 3;
+                    p1Timer = 28;
+                    playSound(ModSounds.KAZOO, 1.8f, 1.1f);
+                }
+            }
+            case 3 -> { // toupie : il fonce en tournant (se réoriente toutes les 5 ticks : on peut l'esquiver)
+                if (p1Timer % 5 == 0 || (chDir[0] == 0 && chDir[1] == 0)) {
+                    Vec3d d = target.getPos().subtract(getPos());
+                    Vec3d h = new Vec3d(d.x, 0, d.z).normalize();
+                    chDir[0] = h.x;
+                    chDir[1] = h.z;
+                }
+                setVelocity(chDir[0] * 0.85, getVelocity().y, chDir[1] * 0.85);
+                velocityModified = true;
+                float[] c = CONFETTI[random.nextInt(CONFETTI.length)];
+                w.spawnParticles(dust(c, 1.4f), getX(), getY() + 1.5, getZ(), 6, 1.2, 1.0, 1.2, 0.05);
+                w.spawnParticles(ParticleTypes.CLOUD, getX(), getY() + 0.2, getZ(), 2, 0.6, 0.05, 0.6, 0.02);
+                if (age % 5 == 0) groundShock(getX(), getY(), getZ(), 3.0, 7.0f, 1.6);
+                if (p1Timer == 0) {
+                    p1Mode = 0;
+                    attackTimer = cd(80);
+                }
+            }
+            case 4 -> { // taureau : il gratte le sol
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                w.spawnParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 0.2, getZ(), 3, 0.6, 0.1, 0.6, 0.02);
+                if (p1Timer == 0) {
+                    Vec3d d = target.getPos().subtract(getPos());
+                    Vec3d h = new Vec3d(d.x, 0, d.z).normalize();
+                    chDir[0] = h.x;
+                    chDir[1] = h.z;
+                    p1Mode = 5;
+                    p1Timer = 24;
+                    playSound(ModSounds.GROWL, 2.0f, 0.8f);
+                }
+            }
+            case 5 -> { // taureau : charge en ligne droite (direction verrouillée)
+                setVelocity(chDir[0] * 1.25, getVelocity().y, chDir[1] * 1.25);
+                velocityModified = true;
+                w.spawnParticles(ParticleTypes.FLAME, getX(), getY() + 0.3, getZ(), 6, 0.5, 0.2, 0.5, 0.03);
+                w.spawnParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.0, getZ(), 2, 0.5, 0.5, 0.5, 0.02);
+                boolean hit = false;
+                for (LivingEntity e : around(2.7)) {
+                    e.damage(getDamageSources().mobAttack(this), 12.0f);
+                    e.takeKnockback(2.4, getX() - e.getX(), getZ() - e.getZ());
+                    hit = true;
+                }
+                if (hit) {
+                    playSound(GENERIC_EXPLODE, 1.2f, 0.9f);
+                    p1Mode = 0;
+                    attackTimer = cd(60);
+                } else if (horizontalCollision || p1Timer == 0) {   // raté : il s'écrase et reste étourdi
+                    p1Mode = 6;
+                    p1Timer = 36;
+                    setAction(ACT_STUN, 36);
+                    playSound(ModSounds.CYMBAL, 2.0f, 0.8f);
+                    playSound(GENERIC_EXPLODE, 1.6f, 0.6f);
+                    w.spawnParticles(ParticleTypes.EXPLOSION, getX(), getY() + 1.0, getZ(), 2, 0.6, 0.4, 0.6, 0);
+                }
+            }
+            case 6 -> { // étourdi
+                getNavigation().stop();
+                setVelocity(0, getVelocity().y, 0);
+                if (age % 4 == 0) w.spawnParticles(ParticleTypes.CRIT, getX(), getY() + 4.1, getZ(), 4, 0.5, 0.1, 0.5, 0.3);
+                if (p1Timer == 0) {
+                    p1Mode = 0;
+                    attackTimer = cd(60);
+                }
+            }
+            case 7 -> { // coup de pied au sol : 3 anneaux de feu
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                if (p1Timer > 6) w.spawnParticles(ParticleTypes.SMOKE, getX(), getY() + 0.2, getZ(), 2, 0.6, 0.05, 0.6, 0.01);
+                if (p1Timer == 6) {
+                    for (int k = 0; k < 3; k++) shocks.add(new double[] { getX(), getY(), getZ(), 0.0, k * 9.0 });
+                    playSound(GENERIC_EXPLODE, 1.8f, 0.7f);
+                    playSound(ModSounds.CYMBAL, 1.2f, 1.3f);
+                    burst(ParticleTypes.EXPLOSION, 2, 0.8);
+                    burst(ParticleTypes.FLAME, 30, 0.8);
+                }
+                if (p1Timer == 0) {
+                    p1Mode = 0;
+                    attackTimer = cd(75);
+                }
+            }
+            case 8 -> { // mares de larmes : télégraphie
+                getNavigation().stop();
+                for (int k = 0; k < bCount; k++) {
+                    for (int j = 0; j < 8; j++) {
+                        double a = j * Math.PI / 4 + age * 0.15;
+                        w.spawnParticles(dust(EMO_COLORS[2], 1.2f), bx[k] + Math.cos(a) * 3.2, by + 0.1, bz[k] + Math.sin(a) * 3.2, 1, 0, 0, 0, 0);
+                    }
+                }
+                if (p1Timer == 0) {
+                    for (int k = 0; k < bCount; k++) puddles.add(new double[] { bx[k], by, bz[k], 140 });
+                    while (puddles.size() > 6) puddles.remove(0);
+                    playSound(SoundEvents.ENTITY_GENERIC_SPLASH, 2.0f, 0.7f);
+                    p1Mode = 0;
+                    attackTimer = cd(80);
+                }
+            }
+            case 9 -> { // torrent de larmes
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                w.spawnParticles(ParticleTypes.FALLING_WATER, getX(), headY(), getZ(), 6, 0.8, 0.2, 0.8, 0.0);
+                if (p1Timer == 0) {
+                    launchTearWaves(target);
+                    p1Mode = 0;
+                    attackTimer = cd(85);
+                }
+            }
+            case 10 -> { // boîtes à surprise
+                getNavigation().stop();
+                getLookControl().lookAt(target, 60f, 60f);
+                for (int k = 0; k < bCount; k++) {
+                    for (int j = 0; j < 6; j++) {
+                        double a = j * Math.PI / 3 - age * 0.2;
+                        w.spawnParticles(dust(EMO_COLORS[3], 1.2f), bx[k] + Math.cos(a) * 1.8, by + 0.1, bz[k] + Math.sin(a) * 1.8, 1, 0, 0, 0, 0);
+                    }
+                    w.spawnParticles(ParticleTypes.END_ROD, bx[k], by + 0.6 + (40 - p1Timer) * 0.02, bz[k], 1, 0.2, 0.1, 0.2, 0.01);
+                    if (p1Timer < 12) w.spawnParticles(ParticleTypes.CLOUD, bx[k], by + 0.8, bz[k], 2, 0.3, 0.3, 0.3, 0.02);
+                }
+                if (p1Timer == 0) {
+                    for (int k = 0; k < bCount; k++) {
+                        final double cx = bx[k], cz = bz[k], cy = by;
+                        List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
+                                new Box(cx - 2.6, cy - 1.5, cz - 2.6, cx + 2.6, cy + 3.0, cz + 2.6),
+                                ent -> ent != this && ent.isAlive() && !ent.isSpectator() && !(ent instanceof VexEntity)
+                                        && !(ent instanceof ClownBossEntity)
+                                        && (ent.getX() - cx) * (ent.getX() - cx) + (ent.getZ() - cz) * (ent.getZ() - cz) <= 2.6 * 2.6);
+                        for (LivingEntity e : hit) {
+                            e.damage(getDamageSources().mobAttack(this), 5.0f);
+                            applyChaos(e);
+                        }
+                        w.spawnParticles(dust(EMO_COLORS[3], 1.6f), cx, cy + 1.0, cz, 25, 1.0, 0.8, 1.0, 0.2);
+                        w.spawnParticles(ParticleTypes.PORTAL, cx, cy + 1.0, cz, 25, 0.8, 0.8, 0.8, 0.3);
+                        w.spawnParticles(ParticleTypes.FIREWORK, cx, cy + 1.0, cz, 10, 0.6, 0.5, 0.6, 0.1);
+                    }
+                    playSound(ModSounds.BOING, 2.0f, 1.0f);
+                    playSound(ModSounds.BALLOON_POP, 1.8f, 0.8f);
+                    if (random.nextInt(3) == 0) spawnVexes(target);
+                    p1Mode = 0;
+                    attackTimer = cd(85);
+                }
+            }
+            case 11 -> { // triple saut
+                getNavigation().stop();
+                if (p1Timer == 47 || p1Timer == 31 || p1Timer == 15) {
+                    teleportNear(target);
+                    setAction(ACT_TELE, 10);
+                    p1Aux = 6;
+                }
+                if (p1Aux > 0 && --p1Aux == 0) {
+                    groundShock(getX(), getY(), getZ(), 3.8, 6.0f, 1.3);
+                    startRing(3, 5);
+                    burst(ParticleTypes.PORTAL, 40, 1.0);
+                    playSound(ModSounds.BOING, 1.4f, 1.3f);
+                }
+                if (p1Timer == 0) {
+                    p1Mode = 0;
+                    attackTimer = cd(90);
+                }
+            }
+            default -> p1Mode = 0;
+        }
+    }
+
+    private void applyChaos(LivingEntity e) {
+        switch (random.nextInt(5)) {
+            case 0 -> e.addStatusEffect(new StatusEffectInstance(StatusEffects.NAUSEA, 120, 0));
+            case 1 -> e.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, 60, 0));
+            case 2 -> e.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 30, 0));
+            case 3 -> e.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 80, 2));
+            default -> {
+                e.setVelocity(e.getVelocity().add(0, 1.0, 0));
+                e.velocityModified = true;
+            }
+        }
+    }
+
+    private void teleportNear(LivingEntity target) {
+        Vec3d from = getPos();
+        for (int tries = 0; tries < 4; tries++) {
+            double a = random.nextDouble() * Math.PI * 2;
+            double nx = target.getX() + Math.cos(a) * 3.8, nz = target.getZ() + Math.sin(a) * 3.8;
+            if (getWorld().isSpaceEmpty(this, getBoundingBox().offset(nx - getX(), target.getY() - getY(), nz - getZ()))) {
+                sw().spawnParticles(ParticleTypes.PORTAL, from.x, from.y + 1, from.z, 40, 0.5, 1, 0.5, 0.2);
+                sw().spawnParticles(ParticleTypes.SQUID_INK, from.x, from.y + 1, from.z, 15, 0.5, 1, 0.5, 0.05);
+                requestTeleport(nx, target.getY(), nz);
+                playSound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, 1.2f, 0.6f);
+                playSound(ModSounds.GIGGLE, 1.6f, 1.0f + random.nextFloat() * 0.3f);
+                return;
+            }
+        }
+    }
+
+    private void launchTearWaves(LivingEntity target) {
+        Vec3d d = target.getPos().subtract(getPos());
+        Vec3d h = new Vec3d(d.x, 0, d.z).normalize();
+        for (int k = -1; k <= 1; k++) {
+            double ang = k * 0.5;
+            double c = Math.cos(ang), s = Math.sin(ang);
+            double dx = h.x * c + h.z * s, dz = h.z * c - h.x * s;
+            waves.add(new double[] { getX() + dx * 1.5, getY() + 0.2, getZ() + dz * 1.5, dx, dz, 18, 1 });
+        }
+        playSound(SoundEvents.ENTITY_GENERIC_SPLASH, 2.0f, 0.6f);
+        playSound(ModSounds.WHISTLE, 1.4f, 0.7f);
+    }
+
+    /** Dégâts dans un disque horizontal (hauteur limitée). */
+    private void groundShock(double x, double y, double z, double r, float dmg, double kb) {
+        List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
+                new Box(x - r, y - 1.5, z - r, x + r, y + 3.0, z + r),
+                ent -> ent != this && ent.isAlive() && !ent.isSpectator() && !(ent instanceof VexEntity)
+                        && !(ent instanceof ClownBossEntity)
+                        && (ent.getX() - x) * (ent.getX() - x) + (ent.getZ() - z) * (ent.getZ() - z) <= r * r);
+        for (LivingEntity e : hit) {
+            e.damage(getDamageSources().mobAttack(this), dmg);
+            e.takeKnockback(kb, x - e.getX(), z - e.getZ());
+        }
+    }
+
+    /** Anneaux de feu du coup de pied : ils touchent seulement ceux qui sont au sol (on les saute). */
+    private void tickShocks() {
+        if (shocks.isEmpty()) return;
+        java.util.Iterator<double[]> it = shocks.iterator();
+        while (it.hasNext()) {
+            double[] s = it.next();
+            if (s[4] > 0) {
+                s[4]--;
+                continue;
+            }
+            s[3] += 0.95;
+            if (s[3] > 15.0) {
+                it.remove();
+                continue;
+            }
+            final double r0 = s[3], sx = s[0], sy = s[1], sz = s[2];
+            int pts = Math.max(10, (int) (r0 * 2.2));
+            for (int k = 0; k < pts; k++) {
+                double a = 2 * Math.PI * k / pts;
+                sw().spawnParticles(k % 2 == 0 ? ParticleTypes.FLAME : ParticleTypes.LARGE_SMOKE,
+                        sx + Math.cos(a) * r0, sy + 0.2, sz + Math.sin(a) * r0, 1, 0.05, 0.1, 0.05, 0.0);
+            }
+            List<LivingEntity> hit = getWorld().getEntitiesByClass(LivingEntity.class,
+                    new Box(sx - r0 - 1.2, sy - 0.5, sz - r0 - 1.2, sx + r0 + 1.2, sy + 1.4, sz + r0 + 1.2),
+                    ent -> ent != this && ent.isAlive() && !ent.isSpectator() && !(ent instanceof VexEntity)
+                            && !(ent instanceof ClownBossEntity)
+                            && Math.abs(Math.sqrt((ent.getX() - sx) * (ent.getX() - sx) + (ent.getZ() - sz) * (ent.getZ() - sz)) - r0) <= 1.1);
+            for (LivingEntity e : hit) {
+                e.damage(getDamageSources().mobAttack(this), 9.0f);
+                e.takeKnockback(1.4, sx - e.getX(), sz - e.getZ());
+            }
+        }
+    }
+
+    /** Mares de larmes : ralentissent et blessent ceux qui restent dedans. */
+    private void tickPuddles() {
+        if (puddles.isEmpty()) return;
+        java.util.Iterator<double[]> it = puddles.iterator();
+        while (it.hasNext()) {
+            double[] pd = it.next();
+            pd[3]--;
+            if (pd[3] <= 0) {
+                it.remove();
+                continue;
+            }
+            final double px = pd[0], py = pd[1], pz = pd[2];
+            if (age % 3 == 0) {
+                for (int j = 0; j < 6; j++) {
+                    double a = random.nextDouble() * Math.PI * 2;
+                    double rr = Math.sqrt(random.nextDouble()) * 3.2;
+                    sw().spawnParticles(ParticleTypes.SPLASH, px + Math.cos(a) * rr, py + 0.15, pz + Math.sin(a) * rr, 1, 0.05, 0.02, 0.05, 0.0);
+                }
+                sw().spawnParticles(dust(EMO_COLORS[2], 1.3f), px, py + 0.1, pz, 4, 1.6, 0.02, 1.6, 0.0);
+            }
+            if (age % 10 == 0) {
+                List<LivingEntity> in = getWorld().getEntitiesByClass(LivingEntity.class,
+                        new Box(px - 3.2, py - 1, pz - 3.2, px + 3.2, py + 2, pz + 3.2),
+                        ent -> ent != this && ent.isAlive() && !ent.isSpectator() && !(ent instanceof VexEntity)
+                                && !(ent instanceof ClownBossEntity)
+                                && (ent.getX() - px) * (ent.getX() - px) + (ent.getZ() - pz) * (ent.getZ() - pz) <= 3.2 * 3.2);
+                for (LivingEntity e : in) {
+                    e.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 50, 2));
+                    e.damage(getDamageSources().mobAttack(this), 2.0f);
+                }
+            }
         }
     }
 
@@ -1026,7 +1502,7 @@ public class ClownBossEntity extends HostileEntity {
         float[] c = CONFETTI[random.nextInt(CONFETTI.length)];
         if (age % 2 == 0) sw().spawnParticles(dust(c, 1.1f), getX(), getY() + 3.0, getZ(), 4, 0.8, 0.4, 0.8, 0.0);
         if (age % 12 == 0) burst(ParticleTypes.NOTE, 1, 0.8);
-        if (age % 100 == 0) playSound(ModSounds.GIGGLE, 1.6f, 1.1f);
+        if (age % 280 == 0) playSound(ModSounds.GIGGLE, 1.4f, 1.1f);
 
         if (windup > 0) {
             windup--;
@@ -1080,7 +1556,7 @@ public class ClownBossEntity extends HostileEntity {
             sw().spawnParticles(ParticleTypes.LARGE_SMOKE, getX(), headY() + 0.5, getZ(), 1, 0.4, 0.2, 0.4, 0.01);
             sw().spawnParticles(dust(EMO_COLORS[1], 1.0f), getX(), getY() + 2.0, getZ(), 3, 0.6, 0.6, 0.6, 0.0);
         }
-        if (age % 110 == 0) playSound(ModSounds.GROWL, 1.8f, 0.8f);
+        if (age % 300 == 0) playSound(ModSounds.GROWL, 1.5f, 0.8f);
 
         if (castDelay > 0) {
             castDelay--;
@@ -1123,7 +1599,7 @@ public class ClownBossEntity extends HostileEntity {
         if (age % 8 == 0) {
             sw().spawnParticles(ParticleTypes.SCULK_SOUL, getX(), getY() + 0.3, getZ(), 1, 0.8, 0.1, 0.8, 0.01);
         }
-        if (age % 120 == 0) playSound(ModSounds.SOB, 1.8f, 0.9f);
+        if (age % 320 == 0) playSound(ModSounds.SOB, 1.5f, 0.9f);
 
         if (age % 20 == 0) {
             for (LivingEntity e : around(12)) {
@@ -1164,7 +1640,7 @@ public class ClownBossEntity extends HostileEntity {
         if (age % 7 == 0) {
             sw().spawnParticles(ParticleTypes.ELECTRIC_SPARK, getX(), getY() + 2.0, getZ(), 2, 0.8, 1.2, 0.8, 0.2);
         }
-        if (age % 100 == 0) playSound(ModSounds.GIGGLE, 1.8f, 0.7f);
+        if (age % 280 == 0) playSound(ModSounds.GIGGLE, 1.5f, 0.7f);
 
         if (teleDelay > 0) {
             teleDelay--;
@@ -1205,6 +1681,7 @@ public class ClownBossEntity extends HostileEntity {
     public boolean damage(DamageSource source, float amount) {
         if (getRageState() == 1 || spawnTicks > 0) return false;   // invulnérable pendant l'apparition et la transformation
         if (spinTicks > 0) amount *= 0.3f;
+        if (p1Mode == 6) amount *= 1.5f;                    // étourdi après avoir raté sa charge : il prend plus cher
         boolean hit = super.damage(source, amount);
         if (hit && getWorld() instanceof ServerWorld w) {
             float[] c = getRageState() == 2 ? RAGE_RED : EMO_COLORS[activeEmotion];
@@ -1292,12 +1769,13 @@ public class ClownBossEntity extends HostileEntity {
     // ---- sons
     @Override
     protected void playStepSound(BlockPos pos, BlockState state) {
-        playSound(ModSounds.SQUEAK, 0.7f, 0.9f + random.nextFloat() * 0.5f);
-        playSound(GOLEM_STEP, 0.8f, getRageState() == 2 ? 0.45f : 0.6f);
+        playSound(ModSounds.SQUEAK, 0.3f, 0.9f + random.nextFloat() * 0.5f);
+        playSound(GOLEM_STEP, 0.4f, getRageState() == 2 ? 0.45f : 0.6f);
     }
 
     @Override
     protected SoundEvent getAmbientSound() {
+        if (random.nextInt(4) != 0) return null;           // 3 fois sur 4 : silence (il parlait beaucoup trop)
         if (getRageState() == 2) return ModSounds.GROWL;
         return switch (getEmotion()) {
             case 0 -> ModSounds.GIGGLE;
