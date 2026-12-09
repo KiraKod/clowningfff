@@ -35,5 +35,7 @@
   "dialogue.clownmod.emo.2b": "Pourquoi pleurer... quand on peut rire ?",
   "dialogue.clownmod.emo.3a": "Les voix disent... qu'il faut vous découper !",
   "dialogue.clownmod.emo.3b": "Une, deux, trois... tous dans la boîte !",
-  "subtitles.clownmod.circus": "Bruit de cirque"
+  "subtitles.clownmod.circus": "Bruit de cirque",
+  "item.clownmod.clown_scythe": "Faux du Clown Écarlate",
+  "subtitles.clownmod.slot": "Une machine à sous tourne"
 }

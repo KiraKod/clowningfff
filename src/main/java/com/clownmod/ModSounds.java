@@ -33,6 +33,7 @@ public final class ModSounds {
     public static final SoundEvent TAUNT_1 = reg("taunt_1");
     public static final SoundEvent TAUNT_2 = reg("taunt_2");
     public static final SoundEvent TAUNT_3 = reg("taunt_3");
+    public static final SoundEvent SLOT = reg("slot_machine");
     public static final SoundEvent BALLOON_POP = reg("balloon_pop");
     public static final SoundEvent BOING = reg("boing");
     public static final SoundEvent WHISTLE = reg("slide_whistle");

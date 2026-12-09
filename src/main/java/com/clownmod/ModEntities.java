@@ -1,6 +1,7 @@
 package com.clownmod;
 
 import com.clownmod.entity.ClownBossEntity;
+import com.clownmod.item.ClownScytheItem;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.entity.EntityType;
@@ -27,11 +28,18 @@ public final class ModEntities {
             Identifier.of(ClownMod.MOD_ID, "clown_boss_spawn_egg"),
             new SpawnEggItem(CLOWN_BOSS, 0xE02020, 0xFFFFFF, new Item.Settings()));
 
+    public static final Item CLOWN_SCYTHE = Registry.register(
+            Registries.ITEM,
+            Identifier.of(ClownMod.MOD_ID, "clown_scythe"),
+            new ClownScytheItem());
+
     private ModEntities() {}
 
     public static void register() {
         FabricDefaultAttributeRegistry.register(CLOWN_BOSS, ClownBossEntity.createClownAttributes());
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.SPAWN_EGGS)
                 .register(entries -> entries.add(CLOWN_BOSS_SPAWN_EGG));
+        ItemGroupEvents.modifyEntriesEvent(ItemGroups.COMBAT)
+                .register(entries -> entries.add(CLOWN_SCYTHE));
     }
 }

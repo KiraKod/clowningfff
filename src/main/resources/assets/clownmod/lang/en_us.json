@@ -35,5 +35,7 @@
   "dialogue.clownmod.emo.2b": "Why cry... when you could laugh?",
   "dialogue.clownmod.emo.3a": "The voices say... I must cut you apart!",
   "dialogue.clownmod.emo.3b": "One, two, three... everyone into the box!",
-  "subtitles.clownmod.circus": "Circus noise"
+  "subtitles.clownmod.circus": "Circus noise",
+  "item.clownmod.clown_scythe": "Crimson Clown's Scythe",
+  "subtitles.clownmod.slot": "Slot machine spins"
 }

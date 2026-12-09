@@ -412,10 +412,6 @@ public class ClownBossEntity extends HostileEntity {
             spinTicks--;
             getNavigation().stop();
             spinVfx();
-            if (spinTicks % 9 == 0) playSound(WOOD_HIT, 1.0f, 0.7f);
-            if (spinTicks % 4 == 0) {
-                playSound(ModSounds.MUSIC_BOX, 1.0f, pitchOf(-12 + (SPIN_TIME - spinTicks) * 0.6f));
-            }
             if (spinTicks == 0) onSpinEnd();
             return;
         }
@@ -515,7 +511,7 @@ public class ClownBossEntity extends HostileEntity {
         if (spawnTicks == 0) {                               // tour de têtes complet : on retombe sur le même visage
             this.dataTracker.set(HEAD_STEP, this.dataTracker.get(HEAD_STEP) + 4);
             this.spinTicks = SPIN_TIME;
-            playSound(ModSounds.HEAD_SPIN, 2.2f, 1.0f);
+            playSound(ModSounds.SLOT, 2.4f, 1.0f);
         }
     }
 
@@ -1464,8 +1460,7 @@ public class ClownBossEntity extends HostileEntity {
         this.spinTicks = SPIN_TIME;
         this.slamming = false;
         this.switchTimer = getHealth() < getMaxHealth() / 2f ? 220 : 320;
-        this.playSound(ModSounds.HEAD_SPIN, 2.2f, 1.0f);
-        this.playSound(SoundEvents.ENTITY_ILLUSIONER_MIRROR_MOVE, 1.5f, 0.8f);
+        this.playSound(ModSounds.SLOT, 2.4f, 1.0f);
     }
 
     private void onSpinEnd() {

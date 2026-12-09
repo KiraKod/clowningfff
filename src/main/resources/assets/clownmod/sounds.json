@@ -392,5 +392,14 @@
       }
     ],
     "subtitle": "subtitles.clownmod.circus"
+  },
+  "slot_machine": {
+    "sounds": [
+      {
+        "name": "clownmod:slot_machine",
+        "attenuation_distance": 48
+      }
+    ],
+    "subtitle": "subtitles.clownmod.slot"
   }
 }

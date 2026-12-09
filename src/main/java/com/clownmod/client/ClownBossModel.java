@@ -15,6 +15,8 @@ import net.minecraft.client.render.entity.model.EntityModelLayer;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
+import java.util.HashMap;
+import java.util.Map;
 import org.joml.Quaternionf;
 
 /**
@@ -37,6 +39,31 @@ public class ClownBossModel extends EntityModel<ClownBossEntity> {
     private final Bone[] jaws = new Bone[4];
     private final Bone[] browsL = new Bone[4];
     private final Bone[] browsR = new Bone[4];
+
+    /** Mémoire de lissage (une par boss) : chaque articulation rattrape sa cible progressivement. */
+    private static final class Sm {
+        final float[] v = new float[96];
+        int n;
+        boolean init;
+        float lastT;
+        final Quaternionf q = new Quaternionf();
+        boolean qInit;
+
+        float f(float target, float rate, float dt) {
+            int i = n++;
+            if (!init) { v[i] = target; return target; }
+            v[i] += (target - v[i]) * (1f - (float) Math.exp(-rate * dt));
+            return v[i];
+        }
+
+        Quaternionf slerp(Quaternionf target, float rate, float dt) {
+            if (!qInit) { q.set(target); qInit = true; return q; }
+            q.slerp(target, 1f - (float) Math.exp(-rate * dt));
+            return q;
+        }
+    }
+
+    private final Map<Integer, Sm> smooth = new HashMap<>();
 
     public ClownBossModel(ModelPart unused) {
         this.rig = Rig.create();
@@ -394,6 +421,51 @@ public class ClownBossModel extends EntityModel<ClownBossEntity> {
                 browsR[i].roll = brow[i][1] - twitch;
             }
         }
+
+        // =============== LISSAGE : chaque articulation rejoint sa cible en douceur (mouvements plus fluides, plus humains) ===============
+        if (smooth.size() > 32) smooth.clear();
+        Sm st = smooth.computeIfAbsent(e.getId(), k -> new Sm());
+        float dt = st.init ? MathHelper.clamp(t - st.lastT, 0f, 3f) : 0f;
+        st.lastT = t;
+        st.n = 0;
+        torso.pitch = st.f(torso.pitch, 0.25f, dt);
+        torso.roll = st.f(torso.roll, 0.25f, dt);
+        torso.yaw = st.f(torso.yaw, 0.5f, dt);
+        torso.py = st.f(torso.py, 0.35f, dt);
+        for (int s2 = 0; s2 < 2; s2++) {
+            arms[s2].pitch = st.f(arms[s2].pitch, 0.3f, dt);
+            arms[s2].yaw = st.f(arms[s2].yaw, 0.3f, dt);
+            arms[s2].roll = st.f(arms[s2].roll, 0.3f, dt);
+            fores[s2].pitch = st.f(fores[s2].pitch, 0.35f, dt);
+            shins[s2].pitch = st.f(shins[s2].pitch, 0.4f, dt);
+            legs[s2].py = st.f(legs[s2].py, 0.35f, dt);
+            for (int f2 = 0; f2 < 4; f2++) {
+                fingers[s2][f2].pitch = st.f(fingers[s2][f2].pitch, 0.35f, dt);
+                fingersB[s2][f2].pitch = st.f(fingersB[s2][f2].pitch, 0.35f, dt);
+            }
+        }
+        headPivot.roll = st.f(headPivot.roll, 0.3f, dt);       // (le yaw des têtes est déjà lissé par le client)
+        headPivot.pitch = st.f(headPivot.pitch, 0.3f, dt);
+        rageHead.pitch = st.f(rageHead.pitch, 0.3f, dt);
+        rageHead.yaw = st.f(rageHead.yaw, 0.3f, dt);
+        rageHead.roll = st.f(rageHead.roll, 0.3f, dt);
+        rageJaw.pitch = st.f(rageJaw.pitch, 0.5f, dt);
+        rageBrowL.roll = st.f(rageBrowL.roll, 0.3f, dt);
+        rageBrowR.roll = st.f(rageBrowR.roll, 0.3f, dt);
+        for (int i2 = 0; i2 < 4; i2++) {
+            jaws[i2].pitch = st.f(jaws[i2].pitch, 0.5f, dt);
+            browsL[i2].roll = st.f(browsL[i2].roll, 0.3f, dt);
+            browsR[i2].roll = st.f(browsR[i2].roll, 0.3f, dt);
+        }
+        tailBk.pitch = st.f(tailBk.pitch, 0.2f, dt);
+        cloth.pitch = st.f(cloth.pitch, 0.25f, dt);
+        cloth.roll = st.f(cloth.roll, 0.25f, dt);
+        if (handR.quat != null) {                              // la main qui tient la faux : interpolation d'orientation
+            handR.quat = new Quaternionf(st.slerp(handR.quat, 0.3f, dt));
+        } else {
+            st.qInit = false;
+        }
+        st.init = true;
     }
 
     @Override
